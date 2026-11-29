@@ -1401,7 +1401,8 @@ const App: React.FC = () => {
      waits on this. */
   const sessionArmed = stopwatchArmed(state.timer) || !pomodoroIsIdle(state.pomodoro) || !!state.sprint;
 
-  /* "Still studying?" after 3.5h of a timer with no tap (today/presence.ts).
+  /* "Still studying?" after 3.5h of a timer with no tap (today/presence.ts;
+     the student can raise it to 5h at the bottom of All settings).
      Its prompt goes over everything; the removed-session notice goes before
      every other one-time modal, the streak moment included. */
   const stillThere = useStillThere({
@@ -2773,6 +2774,7 @@ const App: React.FC = () => {
               onChangeReminders={setReminderPrefs}
               goalHours={state.dailyGoalHours}
               onOpenSupport={openSupport}
+              sessionArmed={sessionArmed}
             />
           )}
           {STORE_LAUNCHED && activeTab === 'Profile' && (
@@ -2804,6 +2806,7 @@ const App: React.FC = () => {
                 onChangeReminders: setReminderPrefs,
                 goalHours: state.dailyGoalHours,
                 onOpenSupport: openSupport,
+                sessionArmed,
               }}
             />
           )}

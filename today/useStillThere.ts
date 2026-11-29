@@ -6,8 +6,9 @@ import { CLEARED, resumeRun, sessionSpan } from './stopwatch';
 import { clearPhase, servedMs } from './pomodoro';
 import { PomodoroApi, PomodoroCommit } from './usePomodoro';
 import {
-  ANSWER_MS, SITTING_MS, checkStatus, pauseStopwatchForCheck, pomodoroCheckAt, stopwatchCheckAt, stopwatchKeeps,
+  ANSWER_MS, checkStatus, pauseStopwatchForCheck, pomodoroCheckAt, stopwatchCheckAt, stopwatchKeeps,
 } from './presence';
+import { useSittingMs } from './sitting';
 
 /* The "Still studying?" engine. Mounted at App root beside usePomodoro, for
    the same reason: it has to act while the student is on another tab, or
@@ -20,6 +21,8 @@ export interface Ask {
   mode: 'stopwatch' | 'pomodoro';
   checkAt: number;
   subject: Subject;
+  /** How long the timer ran without a tap before asking. */
+  sittingMs: number;
 }
 
 export interface RemovedSession {
@@ -65,8 +68,11 @@ export const useStillThere = (o: Options) => {
      this effect (StrictMode runs it twice on mount). Each removal once. */
   const handled = useRef(new Set<string>());
 
-  const swAt = stopwatchCheckAt(o.timer);
-  const pomAt = pomodoroCheckAt(o.pomodoro);
+  const sitting = useSittingMs();
+  const sittingRef = useRef(sitting);
+  sittingRef.current = sitting;
+  const swAt = stopwatchCheckAt(o.timer, sitting);
+  const pomAt = pomodoroCheckAt(o.pomodoro, sitting);
 
   /* Wake at the check, at the end of the answer window, every 5s while one is
      near, and on return to the tab (throttled timers fire late; slept ones not
@@ -111,18 +117,19 @@ export const useStillThere = (o: Options) => {
     if (!o.ready) return;
     const { timer: t, pomodoro: p, logs } = opts.current.read();
 
-    const sw = stopwatchCheckAt(t);
+    const sittingMs = sittingRef.current;
+    const sw = stopwatchCheckAt(t, sittingMs);
     const swStatus = checkStatus(sw, !!t.checkAt, now);
     if (sw !== null && swStatus === 'due') {
       opts.current.updateTimer(pauseStopwatchForCheck(t, sw));
     } else if (sw !== null && swStatus === 'missed' && !handled.current.has(`sw@${sw}`)) {
       handled.current.add(`sw@${sw}`);
-      const keep = stopwatchKeeps(t, sw);
+      const keep = stopwatchKeeps(t, sw, sittingMs);
       if (keep) {
         opts.current.logStudy(t.subject, keep.hours, 4, 0, 'timer', t.chapter, t.blockId, keep.startedAt, keep.endedAt);
       }
       opts.current.updateTimer(CLEARED);
-      remember({ at: sw, subject: t.subject, removedMs: SITTING_MS, keptMs: keep ? keep.hours * 3_600_000 : 0 });
+      remember({ at: sw, subject: t.subject, removedMs: sittingMs, keptMs: keep ? keep.hours * 3_600_000 : 0 });
     }
 
     const pa = p.checkAt ?? null;
@@ -141,9 +148,9 @@ export const useStillThere = (o: Options) => {
 
   const ask: Ask | null =
     o.timer.checkAt && checkStatus(o.timer.checkAt, true, now) === 'asking'
-      ? { mode: 'stopwatch', checkAt: o.timer.checkAt, subject: o.timer.subject }
+      ? { mode: 'stopwatch', checkAt: o.timer.checkAt, subject: o.timer.subject, sittingMs: sitting }
       : o.pomodoro.checkAt && checkStatus(o.pomodoro.checkAt, true, now) === 'asking'
-        ? { mode: 'pomodoro', checkAt: o.pomodoro.checkAt, subject: o.pomodoro.subject }
+        ? { mode: 'pomodoro', checkAt: o.pomodoro.checkAt, subject: o.pomodoro.subject, sittingMs: sitting }
         : null;
 
   /* Ring and notify once per check. A visible tab has the prompt itself, so

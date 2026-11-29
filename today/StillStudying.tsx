@@ -36,7 +36,7 @@ export const StillStudyingPrompt = ({ ask, dark, onContinue, onDone }: {
               Still studying?
             </h2>
             <p className={`mt-4 text-[14px] leading-relaxed font-ui ${body(dark)}`}>
-              3h 30m of {ask.subject} without a tap. No answer and this session is removed.
+              {formatDuration(ask.sittingMs)} of {ask.subject} without a tap. No answer and this session is removed.
             </p>
             <p className="mt-6 num-timer tabular-nums text-6xl text-[#E10600]">{formatCountdown(left)}</p>
           </div>

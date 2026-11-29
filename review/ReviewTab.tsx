@@ -8,6 +8,7 @@ import ReminderSettings from '../reminders/ReminderSettings';
 import DeleteAccountSheet from '../account/DeleteAccountSheet';
 import { ExamRow } from '../exams/ExamSheet';
 import { streamOf, type ExamTarget, type Stream } from '../content/exams';
+import { SittingSetting } from '../today/SittingSetting';
 
 interface Props {
   logs: DailyLog[];
@@ -39,6 +40,8 @@ interface Props {
   bare?: boolean;
   /** Opens the Support Alpha page. The last row of Settings, after "Talk to us". */
   onOpenSupport?: () => void;
+  /** A timer, Pomodoro or sprint is running or paused: the "Still studying?" limit can't be lowered then. */
+  sessionArmed?: boolean;
 }
 
 /* One shape for every setting: what it is, where it stands, and its control.
@@ -91,7 +94,7 @@ const SoundRow: React.FC<{ dark: boolean; delay: number }> = ({ dark, delay }) =
 
 const ReviewTab: React.FC<Props> = ({
   logs, score, onClearData, theme, user, onOpenAuth, onSignOut, onDeleteAccount, onLog,
-  examPreference, exams, currentClass, onChangeExams, showExam, onShowExam, activeSubjects, reminders, onChangeReminders, goalHours, bare = false, onOpenSupport,
+  examPreference, exams, currentClass, onChangeExams, showExam, onShowExam, activeSubjects, reminders, onChangeReminders, goalHours, bare = false, onOpenSupport, sessionArmed = false,
 }) => {
   const [manualSubject, setManualSubject] = useState<Subject>('Physics');
   const [manualHours, setManualHours] = useState<string>('');
@@ -256,6 +259,9 @@ const ReviewTab: React.FC<Props> = ({
           )}
         </div>
       </div>
+
+      {/* Last on the page and folded away on purpose. */}
+      <SittingSetting dark={dark} sessionArmed={sessionArmed} />
 
       {deleting && user && (
         <DeleteAccountSheet

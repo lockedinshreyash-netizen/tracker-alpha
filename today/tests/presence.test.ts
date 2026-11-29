@@ -64,3 +64,18 @@ test('Pomodoro is asked 3.5h after the last tap, never on an auto-started chain 
   assert.equal(paused.servedMs, 10 * 60_000);
   assert.equal(pomodoroCheckAt(paused), at);
 });
+
+test('a raised limit moves the check and what a miss takes', () => {
+  const five = 5 * H;
+  assert.equal(stopwatchCheckAt(run(), five), T0 + five);
+  const p = { isRunning: true, presenceAt: T0 } as PomodoroRuntime;
+  assert.equal(pomodoroCheckAt(p, five), T0 + five);
+  // 1h banked before the last tap, then a 5h unanswered run.
+  const t = run({ accumulatedMs: H });
+  const at = T0 + five;
+  const keep = stopwatchKeeps(t, at, five)!;
+  assert.equal(keep.hours, 1);
+  assert.equal(keep.endedAt, T0);
+  const paused = { ...t, ...pauseStopwatchForCheck(t, at) } as TimerState;
+  assert.deepEqual(stopwatchKeeps(paused, at, five), keep);
+});

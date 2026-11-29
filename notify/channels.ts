@@ -35,7 +35,7 @@
      reminder   — a due date you wrote, on a task you wrote.
      plan       — a block you put on your own timeline, about to begin.
      nudge      — a time you chose to study, on a day not yet done. Opt-in.
-     check      — "Still studying?" after 3.5h of a timer you started with no
+     check      — "Still studying?" after 3.5h (up to 5h by choice) of a timer you started with no
                   tap (today/presence.ts). Like the bell, it is the session
                   itself, so gate 1 does not apply to it.
      moderation — a person removed you from a group or the race, and said why.

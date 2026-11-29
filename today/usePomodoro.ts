@@ -23,6 +23,7 @@ import {
   servedMs,
 } from './pomodoro';
 import { pausePomodoroForCheck, pomodoroCheckAt } from './presence';
+import { getSittingMs, useSittingMs } from './sitting';
 
 /**
  * The Pomodoro engine.
@@ -116,6 +117,7 @@ const round2 = (n: number) => parseFloat(n.toFixed(2));
 export const usePomodoro = ({ runtime, settings, read, commit, active, ready }: Options): PomodoroApi => {
   const [lateBy, setLateBy] = useState<number | null>(null);
   const [staleDrop, setStaleDrop] = useState<string | null>(null);
+  const sitting = useSittingMs();
 
   const readRef = useRef(read);
   const commitRef = useRef(commit);
@@ -209,7 +211,7 @@ export const usePomodoro = ({ runtime, settings, read, commit, active, ready }: 
 
     /* "Still studying?" comes before the bell when it is due first: the chain
        stops at the check instant, so no block is settled past it. */
-    const checkAt = pomodoroCheckAt(p);
+    const checkAt = pomodoroCheckAt(p, getSittingMs());
     if (p.isRunning && !p.checkAt && checkAt !== null && now >= checkAt
       && (p.phaseEndsAt === null || checkAt <= p.phaseEndsAt)) {
       if (!readyRef.current) return;
@@ -298,7 +300,7 @@ export const usePomodoro = ({ runtime, settings, read, commit, active, ready }: 
 
     const fire = () => bellRef.current();
     const timeout = window.setTimeout(fire, Math.max(0, runtime.phaseEndsAt - Date.now()) + 50);
-    const checkAt = pomodoroCheckAt(runtime);
+    const checkAt = pomodoroCheckAt(runtime, sitting);
     const check = checkAt === null ? 0 : window.setTimeout(fire, Math.max(0, checkAt - Date.now()) + 50);
     const interval = window.setInterval(fire, 5_000);
     const onWake = () => { if (!document.hidden) fire(); };
@@ -318,7 +320,7 @@ export const usePomodoro = ({ runtime, settings, read, commit, active, ready }: 
       window.removeEventListener('focus', onWake);
       window.removeEventListener('pageshow', onWake);
     };
-  }, [runtime.isRunning, runtime.phaseEndsAt, runtime.presenceAt, ready]);
+  }, [runtime.isRunning, runtime.phaseEndsAt, runtime.presenceAt, ready, sitting]);
 
   /* ── The bell, on the audio clock ──
      Desktop Chrome slows timers in a tab hidden for five minutes to one a
