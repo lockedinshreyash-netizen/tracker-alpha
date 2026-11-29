@@ -13,7 +13,7 @@ interface Props {
 const OPTIONS: Array<{ id: FestiveTheme; title: string; line: string }> = [
   { id: 'dussehra', title: 'Dussehra', line: 'A marigold and mango-leaf toran across the top, diyas along the bottom.' },
   { id: 'diwali', title: 'Diwali', line: 'Paper lanterns, an akash kandil, diyas, rising sparks, and a cracker box students can tap to set off fireworks.' },
-  { id: 'christmas', title: 'Christmas & New Year', line: 'Fairy lights, falling snow, two baubles and a snow drift.' },
+  { id: 'winter', title: 'Winter', line: 'Falling snow, fairy lights, two hanging snowflakes and a hut far off with smoke rising from its chimney.' },
   { id: 'none', title: 'No theme', line: 'Alpha as it is on every other day.' },
 ];
 

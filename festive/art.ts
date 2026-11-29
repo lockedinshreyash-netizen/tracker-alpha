@@ -159,7 +159,7 @@ export const CRACKER_BOX = uri(`
   <path d="M32 40 L33.6 43.4 L37.3 43.8 L34.5 46.2 L35.3 49.8 L32 48 L28.7 49.8 L29.5 46.2 L26.7 43.8 L30.4 43.4 Z" fill="#FFE066"/>
 </svg>`);
 
-/* ─── Christmas + New Year ─── */
+/* ─── Winter ─── */
 
 const LIGHT_W = 128;
 const BULBS: Array<{ x: number; color: string; set: 'a' | 'b' }> = [
@@ -200,22 +200,69 @@ export const lightsSet = (set: 'a' | 'b') => uri(`
   }).join('')}
 </svg>`);
 
-/** A glass bauble with a cap and a single highlight. */
-export const bauble = (color: string, shade: string) => uri(`
+/* Six arms, each with two pairs of branches, as one path of strokes. */
+const flakeArms = (cx: number, cy: number, r: number) => {
+  const pt = (a: number, d: number) => `${(cx + Math.cos(a) * d).toFixed(2)} ${(cy + Math.sin(a) * d).toFixed(2)}`;
+  let d = '';
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3 - Math.PI / 2;
+    d += `M${cx} ${cy} L${pt(a, r)} `;
+    for (const [at, len] of [[0.42, 0.3], [0.7, 0.22]] as const) {
+      const base = pt(a, r * at);
+      d += `M${base} L${pt2(cx, cy, a, r * at, a - 0.75, r * len)} M${base} L${pt2(cx, cy, a, r * at, a + 0.75, r * len)} `;
+    }
+  }
+  return d;
+};
+const pt2 = (cx: number, cy: number, a: number, d: number, b: number, len: number) => {
+  const x = cx + Math.cos(a) * d + Math.cos(b) * len;
+  const y = cy + Math.sin(a) * d + Math.sin(b) * len;
+  return `${x.toFixed(2)} ${y.toFixed(2)}`;
+};
+
+/** A snowflake ornament on a thread: ice-white arms with a faint halo. */
+export const snowflake = (ink: string, halo: string) => uri(`
 <svg xmlns="http://www.w3.org/2000/svg" width="40" height="52" viewBox="0 0 40 52">
   <defs>
-    <radialGradient id="b" cx="0.36" cy="0.34" r="0.7">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.85"/>
-      <stop offset="0.18" stop-color="${color}"/>
-      <stop offset="1" stop-color="${shade}"/>
+    <radialGradient id="h" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="${halo}" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="${halo}" stop-opacity="0"/>
     </radialGradient>
   </defs>
-  <path d="M20 0 L20 10" stroke="#C9B37E" stroke-width="0.9"/>
-  <circle cx="20" cy="10" r="2.2" fill="none" stroke="#D9C38E" stroke-width="1"/>
-  <rect x="15" y="11" width="10" height="6" rx="1.2" fill="#D9B44A"/>
-  <path d="M15 13.5 H25" stroke="#A8862E" stroke-width="0.6"/>
-  <circle cx="20" cy="33" r="17" fill="url(#b)"/>
-  <path d="M5 33 Q20 38 35 33" fill="none" stroke="#FFFFFF" stroke-width="0.7" opacity="0.35"/>
+  <path d="M20 0 L20 15" stroke="#B9C7D6" stroke-width="0.9"/>
+  <circle cx="20" cy="33" r="19" fill="url(#h)"/>
+  <path d="${flakeArms(20, 33, 15)}" fill="none" stroke="${ink}" stroke-width="1.6" stroke-linecap="round"/>
+  <circle cx="20" cy="33" r="2.2" fill="${ink}"/>
+</svg>`);
+
+/** The same flake with no thread, for the plaque. */
+export const flakeMark = (ink: string) => uri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <path d="${flakeArms(16, 16, 14)}" fill="none" stroke="${ink}" stroke-width="1.6" stroke-linecap="round"/>
+  <circle cx="16" cy="16" r="2" fill="${ink}"/>
+</svg>`);
+
+/* ─── The hut ─── far off on a snowy rise: a cabin with one lit window, its
+   chimney, and a few pines. Distance is the whole idea, so everything but the
+   window sits close to the page's own colour. The smoke and the window's glow
+   are elements over it (FestiveLayer), so they can move. Drawn on a 200 x 130
+   box; the chimney's mouth is at (137, 60). */
+export interface HutInk { hill: string; snow: string; pine: string; wall: string; roof: string; window: string; door: string }
+
+export const hut = (k: HutInk) => uri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="130" viewBox="0 0 200 130">
+  <path d="M0 130 C 40 127, 80 104, 125 100 C 160 97, 185 108, 200 119 L200 130 Z" fill="${k.hill}"/>
+  <path d="M0 130 C 40 127, 80 104, 125 100 C 160 97, 185 108, 200 119" fill="none" stroke="${k.snow}" stroke-width="1.2"/>
+  <path d="M36 121 L42 103 L48 121 Z M49 117 L54 104 L59 117 Z M163 103 L170 82 L177 103 Z M176 108 L182 94 L188 108 Z" fill="${k.pine}"/>
+  <path d="M39 112 L42 103 L45 112 M167 92 L170 82 L173 92" fill="none" stroke="${k.snow}" stroke-width="1.1" stroke-linejoin="round"/>
+  <rect x="134" y="62" width="6" height="16" fill="${k.wall}"/>
+  <rect x="133" y="60" width="8" height="2.5" rx="1" fill="${k.snow}"/>
+  <rect x="104" y="81" width="40" height="21" fill="${k.wall}"/>
+  <path d="M98 83 L124 63 L150 83 Z" fill="${k.roof}"/>
+  <path d="M98 83 L124 63 L150 83" fill="none" stroke="${k.snow}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <rect x="111" y="87" width="9" height="8" fill="${k.window}"/>
+  <path d="M115.5 87 V95 M111 91 H120" stroke="${k.wall}" stroke-width="0.9"/>
+  <rect x="128" y="88" width="8" height="14" fill="${k.door}"/>
 </svg>`);
 
 /** A soft drift of snow along the bottom edge. */

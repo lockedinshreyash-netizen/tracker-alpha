@@ -19,18 +19,20 @@
 create table if not exists public.app_settings (
   id             smallint primary key default 1 check (id = 1),
   festive_theme  text not null default 'none'
-                 check (festive_theme in ('none', 'dussehra', 'diwali', 'christmas')),
+                 check (festive_theme in ('none', 'dussehra', 'diwali', 'winter')),
   updated_at     timestamptz not null default now()
 );
 
 insert into public.app_settings (id) values (1) on conflict (id) do nothing;
 
 -- Dussehra became its own theme after the first version shipped with
--- 'none' | 'diwali' | 'christmas'. `create table if not exists` leaves an old
--- table's CHECK alone, so it is replaced here by name.
+-- 'none' | 'diwali' | 'christmas', and in Dec 2026 'christmas' became a general
+-- 'winter' theme. `create table if not exists` leaves an old table's CHECK
+-- alone, so it is replaced here by name, with the old name moved over first.
 alter table public.app_settings drop constraint if exists app_settings_festive_theme_check;
+update public.app_settings set festive_theme = 'winter' where festive_theme = 'christmas';
 alter table public.app_settings add constraint app_settings_festive_theme_check
-  check (festive_theme in ('none', 'dussehra', 'diwali', 'christmas'));
+  check (festive_theme in ('none', 'dussehra', 'diwali', 'winter'));
 
 alter table public.app_settings enable row level security;
 
@@ -55,7 +57,11 @@ begin
   if not public.is_admin() then
     raise exception 'not authorized' using errcode = '42501';
   end if;
-  if p_theme not in ('none', 'dussehra', 'diwali', 'christmas') then
+  -- An admin tab opened before the rename still sends the old name.
+  if p_theme = 'christmas' then
+    p_theme := 'winter';
+  end if;
+  if p_theme not in ('none', 'dussehra', 'diwali', 'winter') then
     raise exception 'unknown theme %', p_theme using errcode = '22023';
   end if;
 

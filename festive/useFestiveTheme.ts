@@ -18,22 +18,22 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../supabaseClient';
 
-export type FestiveTheme = 'none' | 'dussehra' | 'diwali' | 'christmas';
+export type FestiveTheme = 'none' | 'dussehra' | 'diwali' | 'winter';
 
-export const FESTIVE_THEMES: FestiveTheme[] = ['none', 'dussehra', 'diwali', 'christmas'];
+export const FESTIVE_THEMES: FestiveTheme[] = ['none', 'dussehra', 'diwali', 'winter'];
 
 /** The one greeting line a theme adds to Today's header, with its ink per mode. */
 export const FESTIVE_GREETING: Record<Exclude<FestiveTheme, 'none'>, { text: string; dark: string; light: string }> = {
   dussehra: { text: 'Happy Dussehra', dark: '#FFC078', light: '#C2410C' },
   diwali: { text: 'Shubh Deepavali', dark: '#FFC078', light: '#C2410C' },
-  christmas: { text: 'Merry Christmas', dark: '#F2C14E', light: '#1F5A3C' },
+  winter: { text: 'Winter arc', dark: '#A5D8FF', light: '#1864AB' },
 };
 
 /** What the settings row calls each theme. */
 export const FESTIVE_LABEL: Record<Exclude<FestiveTheme, 'none'>, string> = {
   dussehra: 'Dussehra',
   diwali: 'Diwali',
-  christmas: 'Christmas & New Year',
+  winter: 'Winter',
 };
 
 const CACHE_KEY = 'alpha_festive_v1';
@@ -43,20 +43,24 @@ const RECHECK_MS = 2 * 60 * 1000;
 const isTheme = (v: unknown): v is FestiveTheme =>
   typeof v === 'string' && (FESTIVE_THEMES as string[]).includes(v);
 
-/* DEV only: `?festive=diwali` (or dussehra, christmas, none) paints a theme without a database, so the
+/* The winter theme was called 'christmas' until Dec 2026. A database (or a
+   cache) from before festive.sql was re-run still says that, and it means
+   winter. */
+const asTheme = (v: unknown): FestiveTheme | null =>
+  v === 'christmas' ? 'winter' : isTheme(v) ? v : null;
+
+/* DEV only: `?festive=diwali` (or dussehra, winter, none) paints a theme without a database, so the
    designs can be judged before the migration is run. Tree-shaken in prod. */
 const devOverride = (): FestiveTheme | null => {
   if (!import.meta.env.DEV) return null;
   try {
-    const v = new URLSearchParams(window.location.search).get('festive');
-    return isTheme(v) ? v : null;
+    return asTheme(new URLSearchParams(window.location.search).get('festive'));
   } catch { return null; }
 };
 
 const readCache = (): FestiveTheme => {
   try {
-    const v = localStorage.getItem(CACHE_KEY);
-    return isTheme(v) ? v : 'none';
+    return asTheme(localStorage.getItem(CACHE_KEY)) ?? 'none';
   } catch { return 'none'; }
 };
 
@@ -71,12 +75,17 @@ export const fetchFestiveTheme = async (): Promise<FestiveTheme | null> => {
     .eq('id', 1)
     .maybeSingle();
   if (error || !data) return null;
-  return isTheme(data.festive_theme) ? data.festive_theme : null;
+  return asTheme(data.festive_theme);
 };
 
 /** Admin only — the database refuses everyone else. Returns a message on failure. */
 export const setFestiveTheme = async (t: FestiveTheme): Promise<string | null> => {
-  const { error } = await supabase.rpc('admin_set_festive_theme', { p_theme: t });
+  let { error } = await supabase.rpc('admin_set_festive_theme', { p_theme: t });
+  /* A database festive.sql has not been re-run on still knows winter by its
+     old name, and refuses the new one as unknown (22023). */
+  if (error?.code === '22023' && t === 'winter') {
+    ({ error } = await supabase.rpc('admin_set_festive_theme', { p_theme: 'christmas' }));
+  }
   if (!error) { writeCache(t); return null; }
   if (error.code === 'PGRST202') return 'Theme switch is not set up yet. Run supabase/festive.sql first.';
   if (error.code === '42501') return 'Only administrators can change the theme.';
@@ -109,8 +118,8 @@ export const useFestiveTheme = (): FestiveTheme => {
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'app_settings' },
         payload => {
-          const t = (payload.new as { festive_theme?: unknown })?.festive_theme;
-          if (live && isTheme(t)) apply(t);
+          const t = asTheme((payload.new as { festive_theme?: unknown })?.festive_theme);
+          if (live && t) apply(t);
         },
       )
       .subscribe();
@@ -148,7 +157,7 @@ export const announceLocalFlip = (t: FestiveTheme) => {
    quick settings and exists only while a theme is live.
 
    It remembers WHICH theme was turned off, not "festive themes: off". Turning
-   off Diwali in November should not silently swallow Christmas in December:
+   off Diwali in November should not silently swallow winter in December:
    a new theme is a new question, and the switch appears again to answer it.
 
    Device-local (localStorage), like sound: a preference about this screen, and

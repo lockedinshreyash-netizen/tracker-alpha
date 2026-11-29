@@ -19,7 +19,7 @@ import ExamCountdown from '../today/ExamCountdown';
 const THEMES: Array<{ id: FestiveTheme; label: string }> = [
   { id: 'dussehra', label: 'Dussehra' },
   { id: 'diwali', label: 'Diwali' },
-  { id: 'christmas', label: 'Christmas & New Year' },
+  { id: 'winter', label: 'Winter' },
   { id: 'none', label: 'No theme' },
 ];
 
@@ -118,7 +118,7 @@ const Stage: React.FC<{ theme: FestiveTheme; dark: boolean; rail: number }> = ({
                 <span className="font-accent italic" style={{ color: dark ? greeting.dark : greeting.light }}>{greeting.text}</span>
               </>
             ) : date}
-            aside={<ExamCountdown exam="JEE" dark={dark} />}
+            aside={<ExamCountdown target={{ primary: 'jee-main', also: [], year: 2027 }} dark={dark} />}
           />
 
           <Card dark={dark} className="p-6 md:p-8">

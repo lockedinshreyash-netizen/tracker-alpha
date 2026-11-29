@@ -29,16 +29,16 @@
     radial-gradient(1100px 340px at 50% -90px, rgba(250, 176, 5, 0.16), transparent 70%),
     radial-gradient(700px 460px at 100% 100%, rgba(247, 103, 7, 0.07), transparent 70%);
 }
-.fx-dark .fx-glow--christmas {
+.fx-dark .fx-glow--winter {
   background:
     radial-gradient(1100px 360px at 50% -90px, rgba(116, 192, 252, 0.11), transparent 70%),
-    radial-gradient(760px 420px at 0% 100%, rgba(255, 209, 102, 0.06), transparent 70%),
-    radial-gradient(600px 420px at 100% 100%, rgba(105, 219, 124, 0.04), transparent 70%);
+    radial-gradient(600px 420px at 0% 100%, rgba(165, 216, 255, 0.04), transparent 70%),
+    radial-gradient(600px 420px at 100% 100%, rgba(165, 216, 255, 0.04), transparent 70%);
 }
-.fx-light .fx-glow--christmas {
+.fx-light .fx-glow--winter {
   background:
     radial-gradient(1100px 340px at 50% -90px, rgba(116, 192, 252, 0.16), transparent 70%),
-    radial-gradient(760px 420px at 0% 100%, rgba(224, 49, 49, 0.04), transparent 70%);
+    radial-gradient(760px 420px at 0% 100%, rgba(116, 192, 252, 0.06), transparent 70%);
 }
 
 /* ─── The strings along the top ─── */
@@ -130,11 +130,10 @@
   50% { opacity: 1; transform: scale(1.05); }
 }
 
-.fx-bauble { width: 40px; background-size: 40px 52px, 1px calc(100% - 52px); background-position: center bottom, center top; }
-.fx-bauble--long { left: 0; height: 132px; animation-duration: 6.4s; }
-.fx-bauble--short { left: 34px; height: 92px; animation-duration: 5.1s; animation-delay: -2.2s; }
-.fx-dark .fx-bauble { filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.45)); }
-.fx-light .fx-bauble { filter: drop-shadow(0 6px 10px rgba(60, 20, 20, 0.18)); }
+.fx-flake { width: 40px; background-size: 40px 52px, 1px calc(100% - 52px); background-position: center bottom, center top; }
+.fx-flake--long { left: 0; height: 132px; animation-duration: 6.4s; }
+.fx-flake--short { left: 34px; height: 92px; animation-duration: 5.1s; animation-delay: -2.2s; }
+.fx-light .fx-flake { filter: drop-shadow(0 4px 6px rgba(40, 80, 120, 0.18)); }
 
 /* ─── The greeting ─── */
 .fx-plaque {
@@ -211,25 +210,25 @@
 .fx-light .fx-plaque--diwali .fx-plaque-title { color: #C2410C; }
 .fx-light .fx-plaque--diwali .fx-plaque-sub { color: #9A7A58; }
 
-.fx-dark .fx-plaque--christmas .fx-plaque-thread { background: rgba(217, 195, 142, 0.5); }
-.fx-dark .fx-plaque--christmas .fx-plaque-card {
-  background: linear-gradient(180deg, rgba(16, 40, 30, 0.92), rgba(9, 22, 17, 0.92));
-  border-color: rgba(242, 193, 78, 0.3);
+.fx-dark .fx-plaque--winter .fx-plaque-thread { background: rgba(185, 199, 214, 0.45); }
+.fx-dark .fx-plaque--winter .fx-plaque-card {
+  background: linear-gradient(180deg, rgba(18, 30, 44, 0.92), rgba(10, 16, 24, 0.92));
+  border-color: rgba(165, 216, 255, 0.24);
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
-.fx-dark .fx-plaque--christmas .fx-plaque-eyebrow { color: rgba(242, 193, 78, 0.75); }
-.fx-dark .fx-plaque--christmas .fx-plaque-title { color: #F6EBD0; }
-.fx-dark .fx-plaque--christmas .fx-plaque-sub { color: rgba(246, 235, 208, 0.5); }
+.fx-dark .fx-plaque--winter .fx-plaque-eyebrow { color: rgba(165, 216, 255, 0.7); }
+.fx-dark .fx-plaque--winter .fx-plaque-title { color: #EAF4FF; }
+.fx-dark .fx-plaque--winter .fx-plaque-sub { color: rgba(234, 244, 255, 0.5); }
 
-.fx-light .fx-plaque--christmas .fx-plaque-thread { background: rgba(150, 130, 80, 0.45); }
-.fx-light .fx-plaque--christmas .fx-plaque-card {
+.fx-light .fx-plaque--winter .fx-plaque-thread { background: rgba(110, 140, 170, 0.45); }
+.fx-light .fx-plaque--winter .fx-plaque-card {
   background: #FFFFFF;
-  border-color: rgba(31, 90, 60, 0.18);
-  box-shadow: 0 12px 28px rgba(31, 90, 60, 0.12);
+  border-color: rgba(24, 100, 171, 0.16);
+  box-shadow: 0 12px 28px rgba(24, 100, 171, 0.1);
 }
-.fx-light .fx-plaque--christmas .fx-plaque-eyebrow { color: #B07D12; }
-.fx-light .fx-plaque--christmas .fx-plaque-title { color: #1F5A3C; }
-.fx-light .fx-plaque--christmas .fx-plaque-sub { color: #6B7A72; }
+.fx-light .fx-plaque--winter .fx-plaque-eyebrow { color: #4A90C8; }
+.fx-light .fx-plaque--winter .fx-plaque-title { color: #1864AB; }
+.fx-light .fx-plaque--winter .fx-plaque-sub { color: #6B7A8A; }
 
 /* ─── Diya ─── geometry is inline (fractions of its size, FestiveLayer). */
 .fx-diya { position: relative; display: inline-block; vertical-align: bottom; }
@@ -386,17 +385,65 @@
 .fx-dark .fx-snowbank { opacity: 0.16; }
 .fx-light .fx-snowbank { opacity: 0.9; }
 
-.fx-star {
+.fx-flake-mark {
   display: inline-block;
-  font-size: 22px;
-  line-height: 1;
-  color: #F2C14E;
-  text-shadow: 0 0 12px rgba(242, 193, 78, 0.65);
-  animation: fx-star 3.6s ease-in-out infinite;
+  width: 26px;
+  height: 26px;
+  background-size: contain;
+  background-repeat: no-repeat;
+  animation: fx-turn 14s linear infinite;
 }
-@keyframes fx-star {
-  0%, 100% { transform: scale(1) rotate(0deg); opacity: 1; }
-  50% { transform: scale(0.82) rotate(18deg); opacity: 0.75; }
+@keyframes fx-turn { to { transform: rotate(360deg); } }
+
+/* ─── The hut ─── far away, so small, faint and a touch soft. Geometry is in %
+   of the drawing (FestiveLayer); the chimney's mouth is at 68.5% across, 46%
+   down. */
+.fx-hut {
+  position: absolute;
+  bottom: 0;
+  width: clamp(220px, 22vw, 340px);
+  aspect-ratio: 200 / 130;
+  filter: blur(0.3px);
+}
+.fx-preview .fx-hut { width: 40%; }
+.fx-dark .fx-hut { opacity: 0.75; }
+.fx-light .fx-hut { opacity: 0.6; }
+.fx-hut-art { position: absolute; inset: 0; background-size: 100% 100%; background-repeat: no-repeat; }
+.fx-hut-glow {
+  position: absolute;
+  left: 57.75%;
+  top: 70%;
+  width: 22%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(255, 179, 71, 0.4), transparent);
+  animation: fx-hutlight 4.2s ease-in-out infinite;
+}
+.fx-light .fx-hut-glow { background: radial-gradient(closest-side, rgba(255, 160, 50, 0.45), transparent); }
+@keyframes fx-hutlight {
+  0%, 100% { opacity: 0.8; }
+  40% { opacity: 1; }
+  70% { opacity: 0.65; }
+}
+.fx-smoke {
+  position: absolute;
+  left: 65.5%;
+  top: 40%;
+  width: 6%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  opacity: 0;
+  filter: blur(2px);
+  animation: fx-smoke 9s ease-out infinite;
+}
+.fx-dark .fx-smoke { background: radial-gradient(closest-side, rgba(200, 210, 225, 0.4), transparent); }
+.fx-light .fx-smoke { background: radial-gradient(closest-side, rgba(140, 150, 165, 0.45), transparent); }
+@keyframes fx-smoke {
+  0% { transform: translate(0, 0) scale(0.6); opacity: 0; }
+  10% { opacity: 0.8; }
+  45% { transform: translate(-50%, -300%) scale(1.6); opacity: 0.5; }
+  100% { transform: translate(60%, -650%) scale(2.8); opacity: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

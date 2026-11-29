@@ -53,7 +53,7 @@ interface Props {
   onOpenMembership?: () => void;
   /** The festive theme an administrator has switched on, or null when none is
    *  live — and then there is no row at all, because there is nothing to turn off. */
-  festive?: { theme: 'dussehra' | 'diwali' | 'christmas'; label: string; on: boolean; onToggle: (on: boolean) => void } | null;
+  festive?: { theme: 'dussehra' | 'diwali' | 'winter'; label: string; on: boolean; onToggle: (on: boolean) => void } | null;
 }
 
 /* ── Glyphs, in the rail's stroke language ── */
@@ -278,7 +278,7 @@ const QuickSettings: React.FC<Props> = ({
                   <Row
                     dark={dark}
                     icon={SPARKLE}
-                    color={festive.theme === 'christmas' ? '#2F9E44' : '#F08C00'}
+                    color={festive.theme === 'winter' ? '#1C7ED6' : '#F08C00'}
                     label="Festive theme"
                     note={festive.on ? `${festive.label} decorations` : `${festive.label} decorations are hidden`}
                   >

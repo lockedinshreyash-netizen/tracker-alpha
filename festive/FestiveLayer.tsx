@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import './festive.css';
 import type { FestiveTheme } from './useFestiveTheme';
 import {
-  CRACKER_BOX, DIYA, KANDIL, LANTERNS, LIGHTS_WIRE, MARIGOLD, SNOWBANK, TORAN, bauble, lightsSet,
+  CRACKER_BOX, DIYA, KANDIL, LANTERNS, LIGHTS_WIRE, MARIGOLD, SNOWBANK, TORAN,
+  flakeMark, hut, lightsSet, snowflake, type HutInk,
 } from './art';
 import { launch } from './fireworks';
 
@@ -26,12 +27,6 @@ const seeded = (seed: number) => () => {
 
 const reducedMotion = () =>
   typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-
-/* The year the coming New Year opens: December 2026 → 2027, January 2027 → 2027. */
-const newYear = () => {
-  const ist = new Date(Date.now() + 5.5 * 3600 * 1000);
-  return ist.getUTCMonth() <= 1 ? ist.getUTCFullYear() : ist.getUTCFullYear() + 1;
-};
 
 /* The empty strip between <main> (max-w-5xl, 24px of padding inside) and the
    window edge, on each side. The hanging pieces need a real gutter: a plaque
@@ -125,7 +120,7 @@ const Snow: React.FC<{ dark: boolean; dense?: number }> = ({ dark, dense = 1 }) 
 };
 
 /* ─── The plaque ─── the one line of words, hung on two threads at the right. */
-const Plaque: React.FC<{ eyebrow: string; title: string; sub?: string; mark: React.ReactNode; tone: 'diwali' | 'christmas' }> =
+const Plaque: React.FC<{ eyebrow: string; title: string; sub?: string; mark: React.ReactNode; tone: 'diwali' | 'winter' }> =
   ({ eyebrow, title, sub, mark, tone }) => (
     <div className={`fx-plaque fx-plaque--${tone}`}>
       <span className="fx-plaque-thread fx-plaque-thread--l" />
@@ -331,11 +326,44 @@ const Diwali: React.FC<{ dark: boolean; layout: Layout }> = ({ layout }) => {
   );
 };
 
-/* ─── Christmas + New Year ─── */
-const Christmas: React.FC<{ dark: boolean; layout: Layout }> = ({ dark, layout }) => {
+/* ─── The hut ─── small and faint at the bottom right, as if across a valley:
+   a lit window and smoke curling up from the chimney. Every size is a
+   percentage of the drawing, so the smoke rises from the chimney at any size. */
+const HUT_INK: Record<'dark' | 'light', HutInk> = {
+  dark: {
+    hill: '#14171D', snow: '#2E3642', pine: '#12161B', wall: '#1B1E24', roof: '#171A20',
+    window: '#FFB347', door: '#121419',
+  },
+  light: {
+    hill: '#E6EAEE', snow: '#FFFFFF', pine: '#C3CCD5', wall: '#C9D0D8', roof: '#BAC3CD',
+    window: '#FFB347', door: '#AEB7C1',
+  },
+};
+
+const Hut: React.FC<{ dark: boolean; layout: Layout }> = ({ dark, layout }) => {
+  const art = useMemo(() => hut(HUT_INK[dark ? 'dark' : 'light']), [dark]);
+  /* Against the right edge, so on a laptop the hut itself stands in the gutter
+     beside <main>; the gear only covers the far pines. A phone has no gutter,
+     so there it steps left to keep the cabin out from under the gear. */
+  const right = layout.preview ? '2%' : layout.width < 768 ? 56 : 0;
+  return (
+    <div className="fx-hut" style={{ right }}>
+      <span className="fx-hut-art" style={{ backgroundImage: art }} />
+      <span className="fx-hut-glow" />
+      {[0, 1, 2, 3, 4, 5, 6, 7].map(i => (
+        <span key={i} className="fx-smoke" style={{ animationDelay: `${-i * 1.125}s` }} />
+      ))}
+    </div>
+  );
+};
+
+/* ─── Winter ─── snow falling, fairy lights, two snowflakes on threads, and a
+   hut far off with smoke rising from its chimney. No holiday in it: it can run from
+   December to February. */
+const Winter: React.FC<{ dark: boolean; layout: Layout }> = ({ dark, layout }) => {
   const { rail: railPx, gutter, preview } = layout;
-  const red = useMemo(() => bauble('#E03131', '#7A1010'), []);
-  const gold = useMemo(() => bauble('#F2C14E', '#8A6410'), []);
+  const flake = useMemo(() => snowflake(dark ? '#E7F5FF' : '#74A9D8', dark ? '#A5D8FF' : '#D0EBFF'), [dark]);
+  const mark = useMemo(() => flakeMark(dark ? '#A5D8FF' : '#4A90C8'), [dark]);
   const bank = useMemo(
     () => (dark ? SNOWBANK('rgba(236,242,250,0.92)', 'rgba(255,255,255,0.6)') : SNOWBANK('#FFFFFF', 'rgba(140,160,190,0.35)')),
     [dark],
@@ -343,7 +371,8 @@ const Christmas: React.FC<{ dark: boolean; layout: Layout }> = ({ dark, layout }
 
   return (
     <>
-      <div className="fx-glow fx-glow--christmas" />
+      <div className="fx-glow fx-glow--winter" />
+      <Hut dark={dark} layout={layout} />
       <Snow dark={dark} dense={preview ? 0.8 : 1} />
       <div className="fx-snowbank" style={{ backgroundImage: bank }} />
       <div className="fx-lights">
@@ -353,16 +382,16 @@ const Christmas: React.FC<{ dark: boolean; layout: Layout }> = ({ dark, layout }
       </div>
       {gutter >= HANG_NEEDS && (
         <div className="fx-hang fx-hang--left" style={{ left: railPx + 18 }}>
-          <span className="fx-sway fx-bauble fx-bauble--long" style={{ backgroundImage: `${red}, linear-gradient(#C9B37E, #C9B37E)` }} />
-          <span className="fx-sway fx-bauble fx-bauble--short" style={{ backgroundImage: `${gold}, linear-gradient(#C9B37E, #C9B37E)` }} />
+          <span className="fx-sway fx-flake fx-flake--long" style={{ backgroundImage: `${flake}, linear-gradient(#B9C7D6, #B9C7D6)` }} />
+          <span className="fx-sway fx-flake fx-flake--short" style={{ backgroundImage: `${flake}, linear-gradient(#B9C7D6, #B9C7D6)` }} />
         </div>
       )}
       {gutter >= PLAQUE_NEEDS && <Plaque
-        tone="christmas"
-        mark={<span className="fx-star">✦</span>}
-        eyebrow="Christmas · New Year"
-        title="Merry Christmas"
-        sub={`And a happy ${newYear()}.`}
+        tone="winter"
+        mark={<span className="fx-flake-mark" style={{ backgroundImage: mark }} />}
+        eyebrow="Winter"
+        title="Winter arc"
+        sub="Cold outside. Locked in."
       />}
     </>
   );
@@ -373,7 +402,7 @@ const Christmas: React.FC<{ dark: boolean; layout: Layout }> = ({ dark, layout }
  * content, chosen for everyone at once from the console.
  *
  * Kept to the edges on purpose. A string (toran, lanterns or lights) runs
- * along the top, diyas line the bottom, one ornament hangs in the left gutter
+ * along the top, diyas (or a far-off hut) sit at the bottom, one ornament hangs in the left gutter
  * and the greeting in the right (each only when that gutter is wide enough to
  * hold it), and the rest (glow, embers, snow) is faint enough to sit behind a
  * card without competing with it. The firecracker box is the only thing that
@@ -394,7 +423,7 @@ const FestiveLayer: React.FC<Props> = ({ theme, dark, railPx = 72, preview }) =>
       >
         {theme === 'dussehra' && <Dussehra layout={layout} />}
         {theme === 'diwali' && <Diwali dark={dark} layout={layout} />}
-        {theme === 'christmas' && <Christmas dark={dark} layout={layout} />}
+        {theme === 'winter' && <Winter dark={dark} layout={layout} />}
         {preview && cracker}
       </div>
       {!preview && cracker && <div className={dark ? 'fx-dark' : 'fx-light'}>{cracker}</div>}
