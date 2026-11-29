@@ -844,6 +844,12 @@ export interface AppState {
       who has never been asked, which is what opens that modal. Only moves
       forward; every merge keeps the later one. */
   examsAskedAt?: number;
+  /** When the student last saved an exam choice themselves: the onboarding
+      exam step, Settings → Exam, or the launch modal. Skipping onboarding
+      stamps `examsAskedAt` but not this. Absent, and no sign of a pick in
+      `exams` (`examsChosen` in content/exams.ts), opens the launch modal once
+      more. Only moves forward; every merge keeps the later one. */
+  examsChosenAt?: number;
   /** Show the main exam and year as a chip on the public profile (Ranks,
       Groups). Absent means yes. Off writes nulls to the profile. */
   showExamOnProfile?: boolean;

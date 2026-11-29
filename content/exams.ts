@@ -168,6 +168,25 @@ export const normalizeTarget = (raw: unknown, stream: Stream, cls: 11 | 12, now:
   return { primary, also, year };
 };
 
+/**
+ * Has this student picked their exams, rather than living on the guess?
+ * A saved choice (`chosenAt`) says so. Before that stamp existed the only
+ * evidence is the target itself: anything other than the default guess for
+ * their stream (another exam, a second exam, another year) was picked by hand.
+ * A student still on the exact guess may have only skipped, so is asked again;
+ * the modal opens on that guess, so keeping it is one tap.
+ */
+export const examsChosen = (
+  chosenAt: number | undefined, askedAt: number | undefined, target: ExamTarget, stream: Stream, cls: 11 | 12,
+  now: Date = new Date(),
+): boolean => {
+  if (chosenAt) return true;
+  if (!askedAt) return false;
+  const guess = normalizeTarget({}, stream, cls, now);
+  return target.primary !== guess.primary || target.year !== guess.year
+    || target.also.join(',') !== guess.also.join(',');
+};
+
 /** Primary first, then the rest. */
 export const targetExams = (t: ExamTarget): ExamId[] => [t.primary, ...t.also];
 

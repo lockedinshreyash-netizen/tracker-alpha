@@ -24,7 +24,7 @@ import MocksTab from './mocks/MocksTab';
 import { saveErrorImage } from './mocks/images';
 import { parsePastedQuestion } from './mocks/paste';
 import { applyAttempts, mergeMocks, normalizeMocks, paperPresets } from './mocks/model';
-import { normalizeTarget, prefOf, streamOf, targetExams, type ExamTarget, type Stream } from './content/exams';
+import { examsChosen, normalizeTarget, prefOf, streamOf, targetExams, type ExamTarget, type Stream } from './content/exams';
 import ExamLaunch from './exams/ExamLaunch';
 import { mergeReading, normalizeReading, type ReadingState } from './reader/model';
 import { BOOK } from './content/book';
@@ -212,6 +212,7 @@ const App: React.FC = () => {
          JEE or NEET before there were more exams to choose. */
       merged.exams = normalizeTarget(parsed.exams, streamOf(merged.examPreference), merged.currentClass);
       merged.examsAskedAt = laterStamp(parsed.examsAskedAt, undefined);
+      merged.examsChosenAt = laterStamp(parsed.examsChosenAt, undefined);
       /* The reader used to remember only a chapter index (rewards.bookChapter);
          a student mid-book reopens in that chapter. */
       merged.reading = normalizeReading(parsed.reading, BOOK.chapterIds[parsed.rewards?.bookChapter ?? -1] ?? null);
@@ -380,7 +381,7 @@ const App: React.FC = () => {
   const setExams = useCallback((stream: Stream, target: ExamTarget) => {
     setState(prev => {
       const now = Date.now();
-      const next = { ...prev, examPreference: prefOf(stream), exams: normalizeTarget(target, stream, prev.currentClass), examsAskedAt: now, lastUpdated: now };
+      const next = { ...prev, examPreference: prefOf(stream), exams: normalizeTarget(target, stream, prev.currentClass), examsAskedAt: now, examsChosenAt: now, lastUpdated: now };
       stateRef.current = next;
       return next;
     });
@@ -453,6 +454,7 @@ const App: React.FC = () => {
               notes: mergeNotesPref(prev.notes, remoteState.notes),
               learn: mergeLearnPref(prev.learn, remoteState.learn),
               examsAskedAt: laterStamp(prev.examsAskedAt, remoteState.examsAskedAt),
+              examsChosenAt: laterStamp(prev.examsChosenAt, remoteState.examsChosenAt),
               // A push from another device must not reach in and restart or
               // rewind a timer running here…
               timer: prev.timer,
@@ -525,6 +527,7 @@ const App: React.FC = () => {
               notes: mergeNotesPref(localState.notes, remoteState.notes),
               learn: mergeLearnPref(localState.learn, remoteState.learn),
               examsAskedAt: laterStamp(localState.examsAskedAt, remoteState.examsAskedAt),
+              examsChosenAt: laterStamp(localState.examsChosenAt, remoteState.examsChosenAt),
               // …and anything mid-flight on this device. See the note below.
               timer: localState.timer,
               pomodoro: localState.pomodoro,
@@ -576,6 +579,7 @@ const App: React.FC = () => {
             notes: mergeNotesPref(localState.notes, remoteState.notes),
             learn: mergeLearnPref(localState.learn, remoteState.learn),
             examsAskedAt: laterStamp(localState.examsAskedAt, remoteState.examsAskedAt),
+            examsChosenAt: laterStamp(localState.examsChosenAt, remoteState.examsChosenAt),
             /* Running timers belong to the device running them, never to the
                account. Taking these from the server resurrected an already
                flushed Pomodoro block on every reload — it was logged locally,
@@ -1000,6 +1004,7 @@ const App: React.FC = () => {
         examPreference: r.examPreference,
         exams: normalizeTarget(r.exams, streamOf(r.examPreference), r.currentClass),
         examsAskedAt: Date.now(),
+        examsChosenAt: Date.now(),
         currentClass: r.currentClass,
         dailyGoalHours: r.dailyGoalHours,
         timerMode: r.timerMode,
@@ -2316,8 +2321,9 @@ const App: React.FC = () => {
   const showOnboarding =
     showLanding === false && needsOnboarding && syncSettled && !isAuthModalOpen;
 
-  /* "Pick your exams", once, for students from before the exam list
-     (exams/ExamLaunch.tsx). Existing means past onboarding AND with something
+  /* "Pick your exams", once, for students who never picked: from before the
+     exam list, or who skipped onboarding and are still on the guess
+     (exams/ExamLaunch.tsx, `examsChosen`). Existing means past onboarding AND with something
      here: an account, or a history on this device. A guest left with a fresh
      default state after signing out is not asked. Waits for the cloud pull
      (the answer may already be on the account), and for any full-screen
@@ -2325,7 +2331,7 @@ const App: React.FC = () => {
      banner queue behind it. */
   const showExamLaunch =
     showLanding === false && !needsOnboarding && syncSettled && !isAuthModalOpen
-    && !state.examsAskedAt
+    && !examsChosen(state.examsChosenAt, state.examsAskedAt, examTarget, streamOf(state.examPreference), state.currentClass)
     && (!!user || state.logs.length > 0 || state.progress.length > 0 || state.tasks.length > 0)
     && !isBookOpen && !celebration && streakMoment === null && !sharePeriod && !stillThere.removed
     && !sessionArmed;
@@ -3010,7 +3016,7 @@ const App: React.FC = () => {
         </React.Suspense>
       )}
 
-      {/* Once, for students who joined before there were exams to pick. */}
+      {/* Once, for students still on the guessed exam: never asked, or skipped onboarding. */}
       {showExamLaunch && (
         <ExamLaunch
           dark={theme === 'dark'}
@@ -3018,6 +3024,9 @@ const App: React.FC = () => {
           target={examTarget}
           cls={state.currentClass}
           onSave={setExams}
+          showExam={showExam}
+          onShowExam={setShowExam}
+          signedIn={!!user}
         />
       )}
 

@@ -256,3 +256,48 @@ alter table public.profiles add constraint exams_also_valid check (
   and exams_also <@ array['jee-main', 'jee-advanced', 'bitsat', 'mht-cet', 'wbjee', 'kcet', 'comedk', 'viteee', 'neet-ug']::text[]
   and (exam is not null or cardinality(exams_also) = 0)
 );
+
+-- One-time catch-up, safe to re-run. The columns above arrived after most
+-- students had already picked their exams, and a chip is only written by the
+-- student's own device on its next open, so until then nobody saw anyone
+-- else's. This copies what each student's own synced settings already say
+-- (user_profiles.state.exams, the same values their app would write) onto
+-- profiles that have no exam yet, skipping anyone who turned the chip off.
+-- Every value is checked against the constraints above first, so one odd
+-- blob is skipped rather than failing the run. Never overwrites a chip.
+do $$
+declare
+  ids constant text[] := array['jee-main', 'jee-advanced', 'bitsat', 'mht-cet', 'wbjee', 'kcet', 'comedk', 'viteee', 'neet-ug'];
+begin
+  if to_regclass('public.user_profiles') is null then return; end if;
+  update public.profiles p
+  set exam = s.exam, exam_year = s.exam_year, exams_also = s.also
+  from (
+    select up.id::text as uid, e.exam, e.yr::smallint as exam_year,
+      coalesce((
+        select array_agg(d.x order by d.first)
+        from (
+          select a.x, min(a.ord) as first
+          from jsonb_array_elements_text(
+            case when jsonb_typeof(up.state -> 'exams' -> 'also') = 'array'
+              then up.state -> 'exams' -> 'also' else '[]'::jsonb end
+          ) with ordinality as a(x, ord)
+          where a.x = any(ids) and a.x <> e.exam
+          group by a.x
+          order by first
+          limit 4
+        ) d
+      ), '{}'::text[]) as also
+    from public.user_profiles up
+    cross join lateral (
+      select up.state -> 'exams' ->> 'primary' as exam,
+        case when jsonb_typeof(up.state -> 'exams' -> 'year') = 'number'
+          then (up.state -> 'exams' ->> 'year')::numeric end as yr
+    ) e
+    where jsonb_typeof(up.state -> 'exams') = 'object'
+      and coalesce(up.state ->> 'showExamOnProfile', 'true') <> 'false'
+      and e.exam = any(ids)
+      and e.yr between 2025 and 2040 and e.yr = trunc(e.yr)
+  ) s
+  where p.user_id::text = s.uid and p.exam is null;
+end $$;
