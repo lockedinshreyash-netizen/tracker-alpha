@@ -347,6 +347,14 @@ const App: React.FC = () => {
   const pendingSyncRef = useRef(false);
   const stateRef = useRef(state);
   const preventSyncOnUpdate = useRef(false);
+  /* The `lastUpdated` of the newest row this device knows is in the database:
+     pulled, received over Realtime, or pushed by us. A push first checks the
+     row's own `lastUpdated` against it; if someone else wrote since (another
+     device, or the personal MCP server in mcp/), this device merges that write
+     in before pushing instead of overwriting it with a stale copy. A Realtime
+     socket in a background tab is often dead, so the event alone is not
+     enough. */
+  const lastSeenRemoteRef = useRef(0);
 
   /* ── Invite-only (access/) ──
      Whether this person is in. Decides what is drawn: the Gate stands in front
@@ -441,9 +449,17 @@ const App: React.FC = () => {
           filter: `id=eq.${user.id}`,
         },
         (payload) => {
-          const remoteState = payload.new.state as AppState;
-          if (remoteState && remoteState.lastUpdated > stateRef.current.lastUpdated) {
+          const remoteState = payload.new?.state as AppState | undefined;
+          /* A large row can arrive without its columns; read it instead. */
+          if (!remoteState) { catchUpRef.current(); return; }
+          /* Our own push echoing back, or something already seen. */
+          if (!(remoteState.lastUpdated > lastSeenRemoteRef.current)) return;
+          /* Newer than what we've seen but older than our own unpushed edits:
+             merge rather than skip, or our next push would overwrite it. */
+          if (!(remoteState.lastUpdated > stateRef.current.lastUpdated)) { catchUpRef.current(); return; }
+          {
             console.log("Realtime Sync: Updating local state from cloud.");
+            lastSeenRemoteRef.current = remoteState.lastUpdated;
             preventSyncOnUpdate.current = true;
             setState(prev => ({
               ...prev,
@@ -485,15 +501,41 @@ const App: React.FC = () => {
           }
         }
       )
-      .subscribe();
+      /* Every (re)subscribe follows a stretch with no socket: catch up on it. */
+      .subscribe(status => { if (status === 'SUBSCRIBED') catchUpRef.current(); });
+
+    /* Coming back to the tab is when a stale copy is most likely to be pushed. */
+    const onVisible = () => { if (document.visibilityState === 'visible') catchUpRef.current(); };
+    document.addEventListener('visibilitychange', onVisible);
 
     return () => {
+      document.removeEventListener('visibilitychange', onVisible);
       supabase.removeChannel(channel);
     };
   }, [user]);
 
-  const handleInitialSync = async (userId: string) => {
-    if (isInitialSyncDone.current) {
+  /* Has anyone written the row since this device last saw it? One small read. */
+  const remoteMoved = async (userId: string): Promise<boolean> => {
+    const { data, error } = await supabase
+      .from('user_profiles')
+      .select('lu:state->lastUpdated')
+      .eq('id', userId)
+      .maybeSingle();
+    if (error || !data) return false;
+    return Number((data as { lu: unknown }).lu) > lastSeenRemoteRef.current;
+  };
+
+  /* Pull and merge a write this device missed, through the same merge the
+     first sync uses (local edits not yet pushed survive it). */
+  const catchUp = async () => {
+    if (!user || !isInitialSyncDone.current || isSyncingRef.current) return;
+    if (await remoteMoved(user.id)) await handleInitialSync(user.id, true);
+  };
+  const catchUpRef = useRef(catchUp);
+  catchUpRef.current = catchUp;
+
+  const handleInitialSync = async (userId: string, force = false) => {
+    if (isInitialSyncDone.current && !force) {
       setSyncSettled(true);
       return;
     }
@@ -509,6 +551,7 @@ const App: React.FC = () => {
 
       if (data && data.state) {
         const remoteState = data.state as AppState;
+        lastSeenRemoteRef.current = Math.max(lastSeenRemoteRef.current, remoteState.lastUpdated || 0);
 
         setState(localState => {
           preventSyncOnUpdate.current = true;
@@ -667,12 +710,20 @@ const App: React.FC = () => {
     setSyncStatus('syncing');
 
     try {
-      const newState = { ...stateRef.current, lastUpdated: Date.now() };
+      /* Someone wrote since we last looked: merge it in first, then push the
+         merged state, never this device's stale copy over theirs. */
+      if (await remoteMoved(user.id)) {
+        await handleInitialSync(user.id, true);
+        setTimeout(() => triggerSyncRef.current(), 250); // after the merge's preventSync window
+        return;
+      }
+      const newState = { ...stateRef.current, lastUpdated: Math.max(Date.now(), lastSeenRemoteRef.current + 1) };
       const { error } = await supabase
         .from('user_profiles')
         .upsert({ id: user.id, state: newState, updated_at: new Date() });
 
       if (error) throw error;
+      lastSeenRemoteRef.current = newState.lastUpdated;
       setSyncStatus('synced');
     } catch (err) {
       console.error('Cloud Sync Failed:', err);
@@ -685,6 +736,9 @@ const App: React.FC = () => {
       }
     }
   };
+
+  const triggerSyncRef = useRef(triggerSync);
+  triggerSyncRef.current = triggerSync;
 
   /* Keyed on the user's id, not the object. Supabase re-emits SIGNED_IN (or
      TOKEN_REFRESHED) with a freshly parsed user every time a tab comes back to

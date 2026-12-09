@@ -49,7 +49,7 @@ async function mutate(change: (s: AppState) => AppState | string): Promise<strin
     if (typeof next === 'string') return next; // a refusal or a no-op, nothing written
     const { data, error } = await supabase
       .from('user_profiles')
-      .update({ state: { ...next, lastUpdated: Date.now() }, updated_at: new Date().toISOString() })
+      .update({ state: { ...next, lastUpdated: Math.max(Date.now(), (state.lastUpdated || 0) + 1) }, updated_at: new Date().toISOString() })
       .eq('id', id)
       .eq('updated_at', updatedAt)
       .select('id');
