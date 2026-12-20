@@ -86,7 +86,10 @@ export const EXAMS: ExamDef[] = [
 ];
 
 /** Announced dates, by exam and year ("2027-05-02"). Empty until a body announces one. */
-export const OFFICIAL: Partial<Record<ExamId, Record<number, string>>> = {};
+export const OFFICIAL: Partial<Record<ExamId, Record<number, string>>> = {
+  // JEE Main 2027 Session 1 starts 20 January.
+  'jee-main': { 2027: '2027-01-20' },
+};
 
 const BY_ID = new Map(EXAMS.map(e => [e.id, e]));
 export const examById = (id: ExamId): ExamDef => BY_ID.get(id)!;
