@@ -16,6 +16,8 @@ import {
   servedMs,
 } from './pomodoro';
 import { PomodoroApi } from './usePomodoro';
+import { FocusPicker, formatFocus } from './FocusPicker';
+import * as sfx from '../audio';
 
 interface Props {
   runtime: PomodoroRuntime;
@@ -39,6 +41,8 @@ const PomodoroTimer: React.FC<Props> = ({
   const dark = theme === 'dark';
   const [showSettings, setShowSettings] = useState(false);
   const [notifyNote, setNotifyNote] = useState<string | null>(null);
+  const [focusOpen, setFocusOpen] = useState(false);
+  const focusRef = useRef<HTMLButtonElement>(null);
 
   const idle = isIdle(runtime);
   const paused = isPaused(runtime);
@@ -218,11 +222,38 @@ const PomodoroTimer: React.FC<Props> = ({
         </div>
       </div>
 
+      {focusOpen && (
+        <FocusPicker
+          value={settings.workMinutes}
+          dark={dark}
+          onClose={m => {
+            setFocusOpen(false);
+            if (m !== settings.workMinutes) onUpdateSettings({ workMinutes: m });
+            focusRef.current?.focus();
+          }}
+        />
+      )}
+
       {showSettings && (
         <div className={`mt-10 pt-8 border-t text-left mk-fade ${dark ? 'border-white/[0.06]' : 'border-zinc-100'}`}>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            {/* Focus runs up to 3 hours: tap for the barrel, or type it. */}
+            <div>
+              <p className={`text-[10px] uppercase font-bold tracking-[0.06em] font-ui mb-2 ${dark ? 'text-zinc-500' : 'text-zinc-400'}`}>Focus</p>
+              <button
+                ref={focusRef}
+                onClick={() => { sfx.play('tap'); setFocusOpen(true); }}
+                aria-haspopup="dialog"
+                aria-label={`Focus block length, ${formatFocus(settings.workMinutes)}. Change`}
+                className={`inline-flex items-center gap-2 h-8 pl-3 pr-2 rounded-lg border transition-colors active:scale-95 ${dark ? 'border-white/[0.08] hover:bg-white/[0.04]' : 'border-zinc-200 hover:bg-zinc-50'}`}
+              >
+                <span className={`num-stat text-[16px] tabular-nums ${dark ? 'text-white' : 'text-zinc-900'}`}>{formatFocus(settings.workMinutes)}</span>
+                <svg width="10" height="14" viewBox="0 0 10 14" aria-hidden className={dark ? 'text-zinc-500' : 'text-zinc-400'}>
+                  <path d="M2 5l3-3 3 3M2 9l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+            </div>
             {([
-              ['workMinutes', 'Focus', 5, 90],
               ['shortBreakMinutes', 'Short break', 1, 30],
               ['longBreakMinutes', 'Long break', 5, 60],
               ['blocksBeforeLongBreak', 'Blocks / set', 2, 8],
