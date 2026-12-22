@@ -7,6 +7,7 @@
    thumbs  fingerprint → { fingerprint, blob }   page 1, small, for the cover
    boards  bookId → the book's whiteboard (books/board.ts), since version 2
    boardImages  id → { id, bookId, blob }: diagrams brought to a board, since version 3
+   annotations  bookId → the student's pen, highlighter and text boxes on the pages (books/annotate.ts), since version 4
 
    Keyed by the file's SHA-256, not the book's id: the file is the content,
    so the same PDF added on a second device (or re-added after removing it)
@@ -19,11 +20,12 @@
 
 import { booksDbName, trackLearnConnection, untrackLearnConnection } from '../learn/forget';
 
-const VERSION = 3;
+const VERSION = 4;
 const FILES = 'files';
 const THUMBS = 'thumbs';
 const BOARDS = 'boards';
 const BOARD_IMAGES = 'boardImages';
+const ANNOTATIONS = 'annotations';
 
 interface FileRow { fingerprint: string; blob: Blob; bytes: number; savedAt: number }
 interface ThumbRow { fingerprint: string; blob: Blob }
@@ -53,6 +55,7 @@ const open = (owner: string): Promise<IDBDatabase> => {
       if (!db.objectStoreNames.contains(THUMBS)) db.createObjectStore(THUMBS, { keyPath: 'fingerprint' });
       if (!db.objectStoreNames.contains(BOARDS)) db.createObjectStore(BOARDS, { keyPath: 'bookId' });
       if (!db.objectStoreNames.contains(BOARD_IMAGES)) db.createObjectStore(BOARD_IMAGES, { keyPath: 'id' }).createIndex('bookId', 'bookId');
+      if (!db.objectStoreNames.contains(ANNOTATIONS)) db.createObjectStore(ANNOTATIONS, { keyPath: 'bookId' });
     };
     req.onsuccess = () => {
       const db = req.result;
@@ -163,6 +166,26 @@ export const saveBoard = (owner: string, row: { bookId: string }): Promise<void>
     const tx = db.transaction(BOARDS, 'readwrite');
     tx.objectStore(BOARDS).put(row);
     await done(tx);
+  });
+
+/* ── Drawing on the page ──
+   One row per book, written whole (debounced by the reading room), like the
+   board: on this device only, kept on sign-out, gone with the account, and
+   kept when the book is removed so restoring it brings the ink back. */
+
+export const getAnnotations = (owner: string, bookId: string): Promise<unknown | null> =>
+  withDb(owner, async db => ((await wrap(db.transaction(ANNOTATIONS).objectStore(ANNOTATIONS).get(bookId))) as unknown) ?? null);
+
+export const saveAnnotations = (owner: string, row: { bookId: string }): Promise<void> =>
+  withDb(owner, async db => {
+    try {
+      const tx = db.transaction(ANNOTATIONS, 'readwrite');
+      tx.objectStore(ANNOTATIONS).put(row);
+      await done(tx);
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'QuotaExceededError') throw new StorageFullError();
+      throw e;
+    }
   });
 
 /* A diagram on a board: the picture is kept apart from the board's row, which only names it. */

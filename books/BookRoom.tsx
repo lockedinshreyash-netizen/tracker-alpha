@@ -36,6 +36,10 @@ import type { BookLinks } from './links';
 import { fitView, swipeTurns, viewIndexOf, viewsOf, type PageLayout } from './layout';
 import { contextOf, quoteOf, searchPage, snapToWords } from './anchors';
 import { textToBlocks } from '../notes/editor/markdown';
+import PageInk, { type InkApi, type TextDraft } from './PageInk';
+import AnnotateBar from './AnnotateBar';
+import { ANNOT_SIZES, addAnnot, pagesWithAnnots, removeAnnots, replaceAnnot, type Annot, type InkAnnot, type TextAnnot } from './annotate';
+import { readAnnotPrefs, useAnnotations, writeAnnotPrefs, type AnnotPrefs } from './useAnnotations';
 import {
   MARK_COLORS, addChapterAt, chapterOfKey, marksOf, removeChapterAt, sectionAt, mergeRuns,
   type Book, type BookMark, type BookSubject, type MarkColor, type OutlineEntry, type PageRect, type PageRun,
@@ -138,9 +142,17 @@ interface PageProps {
   onMarkTap: (mark: BookMark, at: DOMRect) => void;
   /** Where the page sits in a paged layout (absolute), or nothing in the scrolled column. */
   place?: { left: number; top: number };
+  /** The student's own ink and text boxes on this page (books/PageInk.tsx). */
+  ink: Annot[];
+  /** The page tools, while they are out. */
+  inkPrefs: AnnotPrefs | null;
+  sheet: PageColor;
+  /** The text box being written, when it is on this page. */
+  draft: TextDraft | null;
+  inkApi: InkApi;
 }
 
-const PageView = memo(({ doc, n, width, height, near, marks, bookmarked, snipping, onSize, onSnip, onMarkTap, place }: PageProps) => {
+const PageView = memo(({ doc, n, width, height, near, marks, bookmarked, snipping, onSize, onSnip, onMarkTap, place, ink, inkPrefs, sheet, draft, inkApi }: PageProps) => {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasHost = useRef<HTMLDivElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
@@ -223,6 +235,9 @@ const PageView = memo(({ doc, n, width, height, near, marks, bookmarked, snippin
           />
         )))}
       </div>
+      {near && (ink.length > 0 || inkPrefs || draft) && (
+        <PageInk n={n} width={width} height={height} items={ink} prefs={inkPrefs} sheet={sheet} draft={draft} api={inkApi} />
+      )}
       {bookmarked && <span className="bk-ribbon" aria-label="Bookmarked" />}
       {snipping && (
         <div
@@ -273,6 +288,11 @@ export default function BookRoom({ store, book, startPage, dark: _dark, onClose,
   const [near, setNear] = useState<Set<number>>(() => new Set([1]));
   const [chrome, setChrome] = useState(true);
   const [snipping, setSnipping] = useState(false);
+  /* Drawing on the page: the tools, the text box being written, and what a held stroke snapped to. */
+  const [annotating, setAnnotating] = useState(false);
+  const [inkPrefs, setInkPrefsState] = useState<AnnotPrefs>(readAnnotPrefs);
+  const [textDraft, setTextDraft] = useState<TextDraft | null>(null);
+  const [snapChip, setSnapChip] = useState<null | { label: string; id?: string; orig?: InkAnnot }>(null);
   const [selected, setSelected] = useState<Selected | null>(null);
   const [menu, setMenu] = useState<{ mark: BookMark; box: DOMRect } | null>(null);
   const [noteFor, setNoteFor] = useState<string | null>(null);
@@ -301,6 +321,75 @@ export default function BookRoom({ store, book, startPage, dark: _dark, onClose,
   const restoredRef = useRef(false);
 
   const setColor = (c: PageColor) => { setColorState(c); try { localStorage.setItem(COLOR_KEY, c); } catch { /* private */ } };
+
+  /* ── Drawing on the page (books/annotate.ts): kept on this device, saved as it changes ── */
+
+  const annots = useAnnotations(owner, book.id, () => setToast({ text: "Couldn't save your drawing. This device may be out of space." }));
+  const annotsRef = useRef(annots);
+  annotsRef.current = annots;
+  const inkByPage = useMemo(() => {
+    const m = new Map<number, Annot[]>();
+    for (const a of annots.items) m.set(a.page, [...(m.get(a.page) ?? []), a]);
+    return m;
+  }, [annots.items]);
+  const setInkPrefs = useCallback((p: AnnotPrefs) => { setInkPrefsState(p); writeAnnotPrefs(p); }, []);
+  const draftRef = useRef<TextDraft | null>(null);
+  const stylusRef = useRef(false);
+  const [stylus, setStylus] = useState(false);
+  /* One object for every page, so the pages stay memoised; it reads the latest state through refs. */
+  const inkApi = useMemo<InkApi>(() => ({
+    add: a => annotsRef.current.apply(items => addAnnot(items, a)),
+    remove: ids => annotsRef.current.apply(items => removeAnnots(items, ids)),
+    replace: a => annotsRef.current.apply(items => replaceAnnot(items, a)),
+    edit: d => { draftRef.current = d; setTextDraft(d); },
+    updateDraft: patch => {
+      if (!draftRef.current) return;
+      draftRef.current = { ...draftRef.current, ...patch };
+      setTextDraft(draftRef.current);
+    },
+    finishDraft: () => {
+      const d = draftRef.current;
+      if (!d) return;
+      draftRef.current = null;
+      setTextDraft(null);
+      const { isNew, ...a } = d;
+      const kept: TextAnnot = { ...a, text: a.text.replace(/\s+$/, '') };
+      if (kept.text.trim()) annotsRef.current.apply(items => replaceAnnot(items, kept));
+      else if (!isNew) annotsRef.current.apply(items => removeAnnots(items, new Set([a.id])));
+    },
+    snapped: (label, done) => setSnapChip(done ? { label, id: done.id, orig: done.orig } : { label }),
+    pan: (dx, dy) => scrollRef.current?.scrollBy(dx, dy),
+    stylusSeen: () => stylusRef.current,
+    sawStylus: () => { if (!stylusRef.current) { stylusRef.current = true; setStylus(true); } },
+    newId: () => `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
+  }), []);
+  const toolsOut = annotating && annots.loaded && !annots.unreadable;
+  const pagePrefs = toolsOut ? inkPrefs : null;
+  const toggleAnnotate = () => {
+    if (annots.unreadable) { setToast({ text: "Your drawings in this book couldn't be opened on this device." }); return; }
+    setAnnotating(a => !a);
+  };
+  /* The tools went away: the box being written is kept. Snip and the tools never run together. */
+  useEffect(() => { if (!annotating) inkApi.finishDraft(); else { setSnipping(false); setMenu(null); } }, [annotating, inkApi]);
+  useEffect(() => { if (snipping) setAnnotating(false); }, [snipping]);
+  useEffect(() => {
+    if (!snapChip?.id) return;
+    const t = window.setTimeout(() => setSnapChip(null), 4000);
+    return () => window.clearTimeout(t);
+  }, [snapChip]);
+  /* The snap was not wanted: the stroke goes back to how it was drawn, as one more step of undo. */
+  const keepFreehand = () => {
+    const c = snapChip;
+    if (!c?.id || !c.orig) return;
+    const orig = c.orig;
+    annots.apply(items => items.map(a => (a.id === c.id ? orig : a)));
+    setSnapChip(null);
+  };
+  /* A colour or size picked while writing in a box applies to that box. */
+  const styleDraft = (patch: { color?: string; size?: 0 | 1 | 2 }) => {
+    if (!draftRef.current) return;
+    inkApi.updateDraft({ ...(patch.color ? { color: patch.color } : {}), ...(patch.size !== undefined ? { size: ANNOT_SIZES.text[patch.size] } : {}) });
+  };
 
   /* Open the file. */
   useEffect(() => {
@@ -740,12 +829,21 @@ export default function BookRoom({ store, book, startPage, dark: _dark, onClose,
         if (noteFor) return;
         if (menu) { setMenu(null); return; }
         if (selected) { clearSelection(); return; }
+        if (annotating) { setAnnotating(false); return; }
         if (snipping) { setSnipping(false); return; }
         if (drawer) { setDrawer(null); return; }
         onClose();
         return;
       }
       if (typing || e.altKey) return;
+      // The whiteboard has its own keys while it has the focus.
+      if ((e.target as HTMLElement)?.closest?.('.bkw')) return;
+      if (toolsOut && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) annots.redo(); else annots.undo(); return; }
+      if (toolsOut && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); annots.redo(); return; }
+      if (toolsOut && !e.metaKey && !e.ctrlKey) {
+        const pick = ({ p: 'pen', h: 'highlighter', t: 'text', e: 'eraser' } as const)[e.key.toLowerCase() as 'p' | 'h' | 't' | 'e'];
+        if (pick) { setInkPrefs({ ...inkPrefs, tool: pick }); return; }
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); setDrawer('search'); return; }
       if (e.metaKey || e.ctrlKey) {
         if (e.key === '=' || e.key === '+') { e.preventDefault(); zoomStep(1); }
@@ -769,6 +867,7 @@ export default function BookRoom({ store, book, startPage, dark: _dark, onClose,
       else if (e.key.toLowerCase() === 'n') setDrawer(d => (d === 'marks' ? null : 'marks'));
       else if (e.key.toLowerCase() === 'c') setDrawer(d => (d === 'contents' ? null : 'contents'));
       else if (e.key.toLowerCase() === 'w') toggleBoard();
+      else if (e.key.toLowerCase() === 'a') toggleAnnotate();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -816,6 +915,7 @@ export default function BookRoom({ store, book, startPage, dark: _dark, onClose,
   const total = doc?.numPages ?? book.pages;
   const subject = (chapterKey?.split('|')[1] ?? book.subject) as Subject | undefined;
   const noteMark = noteFor ? lib.bookMarks[noteFor] : null;
+  const inkPages = useMemo(() => pagesWithAnnots(annots.items), [annots.items]);
 
   /* Paged geometry: the view in front and its neighbours, each fitted whole
      to the stage and placed one stage-width apart on a track that slides. */
@@ -834,7 +934,7 @@ export default function BookRoom({ store, book, startPage, dark: _dark, onClose,
   const swipe = useRef<{ x: number; y: number; t: number; on: boolean } | null>(null);
   const onStageDown = (e: React.PointerEvent) => {
     if (menu) setMenu(null);
-    if (!paged || e.pointerType !== 'touch' || zoom > 1 || snipping) return;
+    if (!paged || e.pointerType !== 'touch' || zoom > 1 || snipping || annotating) return;
     swipe.current = { x: e.clientX, y: e.clientY, t: Date.now(), on: false };
   };
   const onStageMove = (e: React.PointerEvent) => {
@@ -864,6 +964,8 @@ export default function BookRoom({ store, book, startPage, dark: _dark, onClose,
       data-color={color}
       data-chrome={chrome || !!drawer ? 'on' : 'off'}
       data-board={boardOpen ? boardDock : undefined}
+      data-annotating={toolsOut ? 'true' : undefined}
+      data-stylus={stylus ? 'true' : undefined}
       style={{
         ['--bk-board' as string]: `${boardSide}px`,
         ['--bk-board-h' as string]: boardOpen && boardDock === 'bottom' ? `${boardPx}px` : '0px',
@@ -889,6 +991,12 @@ export default function BookRoom({ store, book, startPage, dark: _dark, onClose,
           )}
           <button type="button" className="th-ib" onClick={() => setDrawer(d => (d === 'search' ? null : 'search'))} aria-pressed={drawer === 'search'} aria-label="Search (/)" title="Search (/)">
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" strokeWidth="1.8" /><path d="M16 16l4.5 4.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+          </button>
+          <button type="button" className="th-ib" onClick={toggleAnnotate} aria-pressed={annotating} aria-label="Draw on the page (A)" title="Pen, highlighter and text (A)">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M4 20l1.2-4.6L15.6 5a2.1 2.1 0 013 3L8.2 18.4z" />
+              <path d="M13.8 6.8l3.4 3.4" />
+            </svg>
           </button>
           <button type="button" className="th-ib" onClick={() => setSnipping(s => !s)} aria-pressed={snipping} aria-label="Snip a part of the page (S)" title="Snip (S)">
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -923,7 +1031,7 @@ export default function BookRoom({ store, book, startPage, dark: _dark, onClose,
         onPointerCancel={() => { if (swipe.current?.on) setSlide({ dx: 0, anim: true }); swipe.current = null; }}
         onClick={e => {
           // A plain tap on a page brings the bars back (or puts them away); a selection or a mark is not a tap.
-          if (snipping || (e.target as Element).closest('.bk-hl, .bk-snip')) return;
+          if (snipping || annotating || (e.target as Element).closest('.bk-hl, .bk-snip')) return;
           if (!window.getSelection()?.isCollapsed) return;
           if ((e.target as Element).closest('.bk-page')) setChrome(c => !c);
         }}
@@ -965,6 +1073,11 @@ export default function BookRoom({ store, book, startPage, dark: _dark, onClose,
                     onSnip={onSnip}
                     onMarkTap={onMarkTap}
                     place={{ left, top: y0 }}
+                    ink={inkByPage.get(n) ?? EMPTY_INK}
+                    inkPrefs={pagePrefs}
+                    sheet={color}
+                    draft={textDraft?.page === n ? textDraft : null}
+                    inkApi={inkApi}
                   />
                 );
               });
@@ -989,6 +1102,11 @@ export default function BookRoom({ store, book, startPage, dark: _dark, onClose,
                   onSize={onSize}
                   onSnip={onSnip}
                   onMarkTap={onMarkTap}
+                  ink={inkByPage.get(n) ?? EMPTY_INK}
+                  inkPrefs={pagePrefs}
+                  sheet={color}
+                  draft={textDraft?.page === n ? textDraft : null}
+                  inkApi={inkApi}
                 />
               );
             })}
@@ -1032,6 +1150,26 @@ export default function BookRoom({ store, book, startPage, dark: _dark, onClose,
         </span>
       </footer>
       <div className="bk-progress" aria-hidden="true"><span style={{ width: `${(current / Math.max(1, total)) * 100}%` }} /></div>
+
+      {toolsOut && (
+        <AnnotateBar
+          prefs={inkPrefs}
+          onPrefs={setInkPrefs}
+          onTextStyle={styleDraft}
+          canUndo={annots.canUndo}
+          canRedo={annots.canRedo}
+          onUndo={annots.undo}
+          onRedo={annots.redo}
+          onDone={() => setAnnotating(false)}
+          darkPage={color === 'night' || color === 'oled'}
+        />
+      )}
+      {snapChip && (
+        <div className="bk-snapchip" role="status" onPointerDown={e => e.stopPropagation()}>
+          <span>{snapChip.label}</span>
+          {snapChip.id && snapChip.orig && <button type="button" onClick={keepFreehand}>Keep freehand</button>}
+        </div>
+      )}
 
       {snipping && <div className="bk-hint" role="status">{snipForBoard ? 'Drag over the diagram to bring it to the board. Esc to stop.' : 'Drag over the part of the page you want. Esc to stop.'}</div>}
 
@@ -1111,6 +1249,7 @@ export default function BookRoom({ store, book, startPage, dark: _dark, onClose,
           doc={doc}
           book={bk}
           marks={marks}
+          inkPages={inkPages}
           current={current}
           exam={exam}
           onAddChapter={addChapterHere}
@@ -1134,6 +1273,7 @@ export default function BookRoom({ store, book, startPage, dark: _dark, onClose,
 }
 
 const EMPTY: BookMark[] = [];
+const EMPTY_INK: Annot[] = [];
 
 /* ── The three ways to lay pages out, as small pictures of themselves ── */
 
@@ -1270,6 +1410,8 @@ interface DrawerProps {
   doc: PDFDocumentProxy;
   book: Book;
   marks: BookMark[];
+  /** Pages the student has drawn or written on. */
+  inkPages: number[];
   current: number;
   exam: ExamPreference;
   onAddChapter: (chapterKey: string) => void;
@@ -1278,7 +1420,7 @@ interface DrawerProps {
   onClose: () => void;
 }
 
-const Drawer = ({ tab, onTab, doc, book, marks, current, exam, onAddChapter, onRemoveChapter, onJump, onClose }: DrawerProps) => {
+const Drawer = ({ tab, onTab, doc, book, marks, inkPages, current, exam, onAddChapter, onRemoveChapter, onJump, onClose }: DrawerProps) => {
   const [outline, setOutline] = useState<OutlineEntry[] | null>(null);
   useEffect(() => { void outlineOf(doc).then(setOutline, () => setOutline([])); }, [doc]);
 
@@ -1318,9 +1460,19 @@ const Drawer = ({ tab, onTab, doc, book, marks, current, exam, onAddChapter, onR
             </section>
           </>
         )}
+        {tab === 'marks' && inkPages.length > 0 && (
+          <section className="bk-ink-pages">
+            <h4>Drawn on</h4>
+            <div>
+              {inkPages.map(p => (
+                <button key={p} type="button" className="bk-ink-page" data-on={p === current ? 'true' : undefined} onClick={() => onJump(p)}>p. {p}</button>
+              ))}
+            </div>
+          </section>
+        )}
         {tab === 'marks' && (
           marks.length === 0
-            ? <p className="bk-dim">Select words to highlight them, press S to snip a part of a page, B to bookmark one. They all collect here.</p>
+            ? <p className="bk-dim">Select words to highlight them, press S to snip a part of a page, B to bookmark one, A to draw or write on it. They all collect here.</p>
             : marks.map(m => (
               <button key={m.id} type="button" className="bk-mark-row" onClick={() => onJump(m.page)}>
                 <span className="bk-mark-kind" style={{ ['--sw' as string]: SWATCH[m.color ?? 'yellow'] }} data-kind={m.kind} />

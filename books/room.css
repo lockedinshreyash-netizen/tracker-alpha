@@ -666,3 +666,132 @@
 /* On a phone the page's padding at the foot sits above the board, and the foot pill is the board's neighbour. */
 .bk-room[data-board='bottom'] .bk-scroll { padding-bottom: 64px; }
 .bk-toast { left: calc((100% - var(--bk-board, 0px)) / 2); bottom: calc(76px + var(--bk-board-h, 0px) + env(safe-area-inset-bottom, 0px)); }
+
+/* ── Drawing on the page (books/PageInk.tsx, books/AnnotateBar.tsx) ──
+   The ink canvas is blended into the page: multiplied on a light page so a
+   highlighter never greys the words under it, screened on a dark one. Text
+   boxes are real text over it. Outside the tools nothing here takes a
+   pointer, so the page's words can still be selected. */
+.bk-ink { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.bk-ink-canvas { position: absolute; inset: 0; width: 100%; height: 100%; mix-blend-mode: multiply; }
+.bk-room[data-color='night'] .bk-ink-canvas,
+.bk-room[data-color='oled'] .bk-ink-canvas { mix-blend-mode: screen; }
+.bk-ink-input { position: absolute; inset: 0; pointer-events: auto; touch-action: none; cursor: crosshair; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+/* Once a stylus has drawn, a finger scrolls the book (palm rejection). */
+.bk-room[data-stylus='true'] .bk-ink-input { touch-action: pan-x pan-y pinch-zoom; }
+.bk-ink[data-tool='text'] .bk-ink-input { cursor: text; }
+.bk-ink[data-tool='eraser'] .bk-ink-input { cursor: cell; }
+.bk-pages .bk-page:has(.bk-ink-input), .bk-track .bk-page:has(.bk-ink-input) { outline: 1px solid rgba(61, 142, 235, 0.35); }
+
+.bk-ink-text, .bk-ink-edit {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0.12em 0.28em;
+  border: 1.5px solid transparent;
+  border-radius: 3px;
+  font-family: var(--font-ui, 'Satoshi', system-ui, sans-serif);
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.bk-ink-text { z-index: 2; pointer-events: none; -webkit-user-select: none; user-select: none; }
+.bk-ink-text[data-live='true'] { pointer-events: auto; cursor: move; touch-action: none; border-color: rgba(61, 142, 235, 0.4); border-style: dashed; }
+.bk-ink-edit {
+  z-index: 3;
+  pointer-events: auto;
+  min-width: 40px;
+  background: rgba(61, 142, 235, 0.07);
+  border-color: #3d8eeb;
+  outline: none;
+  resize: horizontal;
+  overflow: hidden;
+}
+.bk-ink-edit::placeholder { color: rgba(127, 127, 127, 0.7); }
+
+.bk-annot {
+  position: absolute;
+  top: calc(var(--safe-top, 0px) + 62px);
+  left: calc((100% - var(--bk-board, 0px)) / 2);
+  transform: translateX(-50%);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 5px;
+  max-width: calc(100% - var(--bk-board, 0px) - 16px);
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-radius: 14px;
+  background: var(--bk-bar, rgba(28, 28, 31, 0.92));
+  border: 1px solid var(--bk-line, rgba(255, 255, 255, 0.08));
+  box-shadow: var(--bk-shadow, 0 10px 30px rgba(0, 0, 0, 0.35));
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  transition: top 220ms ease;
+}
+.bk-annot::-webkit-scrollbar { display: none; }
+.bk-room[data-chrome='off'] .bk-annot { top: calc(var(--safe-top, 0px) + 10px); }
+.bk-room[data-color='oled'] .bk-annot { backdrop-filter: none; -webkit-backdrop-filter: none; }
+.bk-annot-group { display: flex; align-items: center; gap: 2px; padding: 0 4px; border-left: 1px solid var(--bk-line, rgba(255, 255, 255, 0.08)); flex-shrink: 0; }
+.bk-annot-group:first-child { border-left: 0; padding-left: 0; }
+.bk-annot-tool {
+  width: 34px; height: 34px; flex-shrink: 0;
+  display: grid; place-items: center;
+  border: 0; border-radius: 10px; background: none; cursor: pointer;
+  color: var(--bk-text, #e4e4e7);
+}
+.bk-annot-tool:hover { background: var(--bk-hover, rgba(255, 255, 255, 0.07)); }
+.bk-annot-tool[aria-checked='true'], .bk-annot-tool[aria-pressed='true'] { background: var(--bk-press, rgba(255, 255, 255, 0.12)); color: var(--bk-ink, #fff); }
+.bk-annot-tool:disabled { opacity: 0.35; cursor: default; background: none; }
+.bk-annot-tool[style*='--hl'] svg path:last-child { stroke: var(--hl); stroke-width: 3; }
+.bk-annot-sw { width: 28px; height: 34px; flex-shrink: 0; display: grid; place-items: center; padding: 0; border: 0; background: none; cursor: pointer; }
+.bk-annot-sw i { width: 18px; height: 18px; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.35); }
+.bk-annot-sw[data-ink='dark'] i { background: #18181b; }
+.bk-annot-sw[data-ink='light'] i { background: #f4f4f5; }
+.bk-annot-sw[aria-checked='true'] i { box-shadow: 0 0 0 2px var(--bk-ring-gap, #1c1c1f), 0 0 0 3.5px var(--bk-ring-ink, #fff); }
+.bk-annot-size {
+  width: 30px; height: 34px; flex-shrink: 0;
+  display: grid; place-items: center;
+  border: 0; border-radius: 10px; background: none; cursor: pointer;
+  color: var(--bk-soft, #a1a1aa);
+  font: 800 14px/1 var(--font-ui, sans-serif);
+}
+.bk-annot-size i { display: block; border-radius: 50%; background: currentColor; }
+.bk-annot-size:hover { background: var(--bk-hover, rgba(255, 255, 255, 0.07)); }
+.bk-annot-size[aria-checked='true'] { background: var(--bk-press, rgba(255, 255, 255, 0.12)); color: var(--bk-ink, #fff); }
+.bk-annot-done {
+  height: 34px; flex-shrink: 0; margin-left: 4px; padding: 0 14px;
+  border: 0; border-radius: 10px; background: #e10600; color: #fff; cursor: pointer;
+  font: 700 12px/1 var(--font-ui, sans-serif); letter-spacing: 0.04em;
+}
+
+/* Hold to snap on the page: the board's chip, bottom-left of the book. */
+.bk-snapchip {
+  position: absolute;
+  left: 14px;
+  bottom: calc(76px + var(--bk-board-h, 0px) + env(safe-area-inset-bottom, 0px));
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 3px 3px 12px;
+  border-radius: 999px;
+  background: var(--bk-bar, rgba(28, 28, 31, 0.92));
+  border: 1px solid var(--bk-line, rgba(255, 255, 255, 0.08));
+  box-shadow: var(--bk-shadow, 0 10px 24px rgba(0, 0, 0, 0.4));
+  font: 700 12px/1 var(--font-ui, sans-serif);
+  color: var(--bk-ink, #fff);
+  animation: bk-chip 140ms ease-out;
+}
+.bk-snapchip:not(:has(button)) { padding-right: 12px; height: 34px; }
+.bk-snapchip button { height: 28px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--bk-hover, rgba(255, 255, 255, 0.07)); color: var(--bk-text, #e4e4e7); font: 700 12px/1 var(--font-ui, sans-serif); cursor: pointer; }
+.bk-snapchip button:hover { background: var(--bk-press, rgba(255, 255, 255, 0.12)); color: var(--bk-ink, #fff); }
+@keyframes bk-chip { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .bk-snapchip, .bk-annot { animation: none; transition: none; } }
+
+.bk-ink-pages > div { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 8px 8px; }
+.bk-ink-page { height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--bk-line-strong, rgba(255, 255, 255, 0.12)); background: none; color: var(--bk-text, #e4e4e7); font: 600 12px/1 var(--font-ui, sans-serif); cursor: pointer; }
+.bk-ink-page:hover { background: var(--bk-hover, rgba(255, 255, 255, 0.07)); }
+.bk-ink-page[data-on='true'] { border-color: var(--bk-ink, #fff); color: var(--bk-ink, #fff); }
