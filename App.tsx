@@ -10,6 +10,9 @@ import { mergeSchedule, instanceId, isInstanceId, parseInstanceId } from './sche
 import PlanTab from './schedule/PlanTab';
 import { wallpaperById } from './rewards/wallpapers';
 import WallpaperLayer from './rewards/WallpaperLayer';
+import { campusById, devCampus } from './campus/catalog';
+import { useArrivedToOpen, useCampusSeason } from './campus/season';
+import { mergeCampus, normalizeCampus } from './campus/pref';
 import UnlockModal from './rewards/UnlockModal';
 import StreakMoment, { markStreakMoment, streakMomentDue } from './streak/StreakMoment';
 import * as sfx from './audio';
@@ -90,6 +93,11 @@ import AdminTab from './admin/AdminTab';
 import { FESTIVE_LABEL, useFestiveOptOut, useFestiveTheme } from './festive/useFestiveTheme';
 /* Lazy: a student on an ordinary day downloads none of the festive artwork. */
 const FestiveLayer = React.lazy(() => import('./festive/FestiveLayer'));
+/* Lazy: only someone with a campus, or looking for one, downloads these. */
+const DEV_CAMPUS = import.meta.env.DEV ? devCampus() : undefined;
+const CampusLayer = React.lazy(() => import('./campus/CampusLayer'));
+const CampusHello = React.lazy(() => import('./campus/CampusHello'));
+const CampusCollection = React.lazy(() => import('./campus/CampusCollection'));
 import { useAnnouncements } from './announce/useAnnouncements';
 import AnnouncementModal from './announce/AnnouncementModal';
 import { useModerationNotices } from './moderation/useModerationNotices';
@@ -211,6 +219,8 @@ const App: React.FC = () => {
       /* Exams and a year, from the stream and class for anyone who chose only
          JEE or NEET before there were more exams to choose. */
       merged.exams = normalizeTarget(parsed.exams, streamOf(merged.examPreference), merged.currentClass);
+      merged.campus = normalizeCampus(parsed.campus);
+      merged.campusHelloAt = laterStamp(parsed.campusHelloAt, undefined);
       merged.examsAskedAt = laterStamp(parsed.examsAskedAt, undefined);
       merged.examsChosenAt = laterStamp(parsed.examsChosenAt, undefined);
       /* The reader used to remember only a chapter index (rewards.bookChapter);
@@ -469,6 +479,8 @@ const App: React.FC = () => {
               theme: prev.theme,
               notes: mergeNotesPref(prev.notes, remoteState.notes),
               learn: mergeLearnPref(prev.learn, remoteState.learn),
+              campus: mergeCampus(prev.campus, remoteState.campus),
+              campusHelloAt: laterStamp(prev.campusHelloAt, remoteState.campusHelloAt),
               examsAskedAt: laterStamp(prev.examsAskedAt, remoteState.examsAskedAt),
               examsChosenAt: laterStamp(prev.examsChosenAt, remoteState.examsChosenAt),
               // A push from another device must not reach in and restart or
@@ -569,6 +581,8 @@ const App: React.FC = () => {
               theme: localState.theme,
               notes: mergeNotesPref(localState.notes, remoteState.notes),
               learn: mergeLearnPref(localState.learn, remoteState.learn),
+              campus: mergeCampus(localState.campus, remoteState.campus),
+              campusHelloAt: laterStamp(localState.campusHelloAt, remoteState.campusHelloAt),
               examsAskedAt: laterStamp(localState.examsAskedAt, remoteState.examsAskedAt),
               examsChosenAt: laterStamp(localState.examsChosenAt, remoteState.examsChosenAt),
               // …and anything mid-flight on this device. See the note below.
@@ -621,6 +635,8 @@ const App: React.FC = () => {
             theme: localState.theme,
             notes: mergeNotesPref(localState.notes, remoteState.notes),
             learn: mergeLearnPref(localState.learn, remoteState.learn),
+            campus: mergeCampus(localState.campus, remoteState.campus),
+            campusHelloAt: laterStamp(localState.campusHelloAt, remoteState.campusHelloAt),
             examsAskedAt: laterStamp(localState.examsAskedAt, remoteState.examsAskedAt),
             examsChosenAt: laterStamp(localState.examsChosenAt, remoteState.examsChosenAt),
             /* Running timers belong to the device running them, never to the
@@ -837,7 +853,37 @@ const App: React.FC = () => {
   /* The Glass wallpaper is a whole theme: besides the wallpaper, cards turn
      to ribbed glass and titles to polished metal (index.css, "GLASS THEME").
      On <html>, so portals (sheets, menus) are dressed too. */
-  const glassTheme = state.rewards?.wallpaper === 'glass';
+  /* ── Dream Campus Collection (campus/) ──
+     A campus covers the earned wallpaper, the Glass theme and the festive
+     layer while it is on, and erases none of them. A preview is only what is
+     drawn: nothing is saved until the student sets it. */
+  const [campusOpen, setCampusOpen] = useState<{ picking: boolean } | null>(null);
+  const [campusPreview, setCampusPreview] = useState<string | null>(null);
+  const [campusArtState, setCampusArtState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [campusTry, setCampusTry] = useState(0);
+  const savedCampus = campusById(normalizeCampus(state.campus)?.id);
+  const campus = campusById(campusPreview) ?? savedCampus ?? DEV_CAMPUS;
+  /* Switched on by an administrator (Console → Theme), for engineering
+     students. Off, the row stays only for someone who has a campus. */
+  const campusSeason = useCampusSeason();
+  const campusArrived = useArrivedToOpen(campusSeason);
+  const canPickCampus = campusSeason && streamOf(state.examPreference) === 'PCM';
+  const offerCampus = !!savedCampus || canPickCampus;
+  const openCampus = () => {
+    // Held for the visit: a switch flipped mid-browse doesn't empty the room.
+    setCampusOpen({ picking: canPickCampus });
+    // The phone's back button closes the collection instead of leaving Alpha.
+    try { window.history.pushState({ ...(window.history.state ?? {}), campus: true }, ''); } catch { /* sandboxed */ }
+  };
+  const selectCampus = (id: string | null) => {
+    setState(prev => {
+      const next = { ...prev, campus: { id, at: Date.now() }, lastUpdated: Date.now() };
+      stateRef.current = next;
+      return next;
+    });
+  };
+
+  const glassTheme = state.rewards?.wallpaper === 'glass' && !campus;
   useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle('glass-dark', glassTheme && theme === 'dark');
@@ -999,6 +1045,8 @@ const App: React.FC = () => {
   const selectWallpaper = (id: string | null) => {
     setState(prev => {
       const next = { ...prev, rewards: { ...normalizeRewards(prev.rewards), wallpaper: id }, lastUpdated: Date.now() };
+      // The last choice wins: a wallpaper picked now is not left hidden behind a campus.
+      if (id && normalizeCampus(prev.campus)?.id) next.campus = { id: null, at: Date.now() };
       stateRef.current = next;
       return next;
     });
@@ -2404,6 +2452,22 @@ const App: React.FC = () => {
     && showLanding === false && !needsOnboarding && syncSettled && !isAuthModalOpen && !showExamLaunch
     && !isBookOpen && !celebration && streakMoment === null && !sharePeriod && !stillThere.removed && !checkBusy
     && !sessionArmed;
+  /* The founder's note, once, the next time they open Alpha after the campus
+     collection is switched on. Behind every other full-screen moment (and a
+     removal notice, which matters more); announcements queue behind it. */
+  const showCampusHello =
+    canPickCampus && campusArrived && !state.campusHelloAt && !normalizeCampus(state.campus)
+    && showLanding === false && !needsOnboarding && syncSettled && !isAuthModalOpen
+    && !showExamLaunch && !showMemberIntro && memberSheet === null && !campusOpen
+    && !isBookOpen && !celebration && streakMoment === null && !sharePeriod && !checkBusy
+    && !moderation.current && !sessionArmed;
+  const closeCampusHello = () => {
+    setState(prev => {
+      const next = { ...prev, campusHelloAt: Date.now(), lastUpdated: Date.now() };
+      stateRef.current = next;
+      return next;
+    });
+  };
   const closeMemberSheet = useCallback(() => {
     if (memberSheet === 'intro' || showMemberIntro) {
       if (user) markMemberIntro(user.id);
@@ -2516,7 +2580,12 @@ const App: React.FC = () => {
   return (
     <div className={`min-h-screen relative selection:bg-[#E10600] selection:text-white transition-colors duration-300 ${theme === 'dark' ? 'bg-[#0B0B0D] text-white' : 'bg-[#F2F0EC] text-[#17150F]'}`}>
       {/* An earned wallpaper, behind everything and reacting to nothing. */}
-      {wallpaper && (
+      {campus && (
+        <React.Suspense fallback={null}>
+          <CampusLayer key={campusTry} campus={campus} dark={theme === 'dark'} onState={setCampusArtState} />
+        </React.Suspense>
+      )}
+      {wallpaper && !campus && (
         <WallpaperLayer
           wallpaper={wallpaper}
           dark={theme === 'dark'}
@@ -2524,7 +2593,7 @@ const App: React.FC = () => {
         />
       )}
       {/* The festive theme, chosen for everyone from Console → Theme. */}
-      {festive !== 'none' && (
+      {festive !== 'none' && !campus && (
         <React.Suspense fallback={null}>
           <FestiveLayer theme={festive} dark={theme === 'dark'} railPx={sidebarCollapsed ? 72 : 212} />
         </React.Suspense>
@@ -2575,7 +2644,7 @@ const App: React.FC = () => {
 
       {/* Margin tracks the rail's width, so collapsing it gives the page the
           space back instead of leaving the app parked to the right of a gap. */}
-      <div className={`shell-offset ${festive !== 'none' ? 'festive-pad' : ''} transition-all duration-300 ${sidebarCollapsed ? 'md:ml-[72px]' : 'md:ml-[212px]'}`}>
+      <div className={`shell-offset ${festive !== 'none' && !campus ? 'festive-pad' : ''} transition-all duration-300 ${sidebarCollapsed ? 'md:ml-[72px]' : 'md:ml-[212px]'}`}>
 
         <main className="max-w-5xl mx-auto w-full relative z-20 px-4 md:px-6 pt-8 md:pt-16 pb-16">
           {profileCtl.routeHandle ? (
@@ -2834,6 +2903,8 @@ const App: React.FC = () => {
               onChangeReminders={setReminderPrefs}
               goalHours={state.dailyGoalHours}
               onOpenSupport={openSupport}
+              onOpenCampus={offerCampus ? openCampus : undefined}
+              campusName={savedCampus?.name}
               sessionArmed={sessionArmed}
             />
           )}
@@ -2866,6 +2937,8 @@ const App: React.FC = () => {
                 onChangeReminders: setReminderPrefs,
                 goalHours: state.dailyGoalHours,
                 onOpenSupport: openSupport,
+                onOpenCampus: offerCampus ? openCampus : undefined,
+                campusName: savedCampus?.name,
                 sessionArmed,
               }}
             />
@@ -2908,7 +2981,7 @@ const App: React.FC = () => {
           Only on Today. An announcement that could open over the Plan grid or
           mid-way through a mock would be a modal that follows you
           around the app, which is the thing this feature is deliberately not. */}
-      {!showOnboarding && !isBookOpen && !celebration && streakMoment === null && !sharePeriod && !showExamLaunch && !checkBusy
+      {!showOnboarding && !isBookOpen && !celebration && streakMoment === null && !sharePeriod && !showExamLaunch && !showCampusHello && !checkBusy
         && activeTab === 'Today' && announcements.current && (
         <AnnouncementModal
           announcement={announcements.current}
@@ -2934,7 +3007,7 @@ const App: React.FC = () => {
           on the Support page itself, whose list shows the reply and marks it read. */}
       {(() => {
         const reply = founderReplies.pending[0];
-        if (!reply || showOnboarding || isBookOpen || celebration || streakMoment !== null || sharePeriod || showExamLaunch) return null;
+        if (!reply || showOnboarding || isBookOpen || celebration || streakMoment !== null || sharePeriod || showExamLaunch || showCampusHello) return null;
         if (sessionArmed) return null;
         if ((activeTab === 'Today' && announcements.current) || moderation.current || activeTab === 'Support') return null;
         const key = `${reply.id}@${reply.replied_at}`;
@@ -2971,15 +3044,15 @@ const App: React.FC = () => {
           behind every full-screen moment and any running session: the first
           run already asked in onboarding, and a banner over a running clock is
           the app interrupting the thing it exists for. */}
-      {!showOnboarding && !isBookOpen && !celebration && streakMoment === null && !sharePeriod && !showExamLaunch && !checkBusy
-        && !sessionArmed && (
+      {!showOnboarding && !isBookOpen && !celebration && streakMoment === null && !sharePeriod && !showExamLaunch && !showCampusHello && !checkBusy
+        && !sessionArmed && !campusOpen && (
         <KeepBanner install={install} theme={theme} />
       )}
 
       {/* "Need help? Tell us." Bottom-left, clear of the settings gear in the
           opposite corner, and gone during any full-screen moment — a floating
           bubble over the reward modal or the book is a bubble in the way. */}
-      {!showOnboarding && !isBookOpen && !celebration && streakMoment === null && !sharePeriod && !showExamLaunch && !checkBusy && (
+      {!showOnboarding && !isBookOpen && !celebration && streakMoment === null && !sharePeriod && !showExamLaunch && !showCampusHello && !checkBusy && (
         <FeedbackWidget
           user={user}
           theme={theme}
@@ -2993,14 +3066,14 @@ const App: React.FC = () => {
       {/* Class 11 or 12, top-right on a laptop (the phone has it in the capsule,
           Sidebar.tsx), on Syllabus only: every other tab has it in quick
           settings. Same suppression as the gear below. */}
-      {activeTab === 'Syllabus' && !profileCtl.routeHandle && !showOnboarding && !isBookOpen && !celebration && streakMoment === null && !sharePeriod && !showExamLaunch && !checkBusy && (
+      {activeTab === 'Syllabus' && !profileCtl.routeHandle && !showOnboarding && !isBookOpen && !celebration && streakMoment === null && !sharePeriod && !showExamLaunch && !showCampusHello && !checkBusy && (
         <ClassSwitch placement="corner" dark={theme === 'dark'} value={state.currentClass} onChange={setCurrentClass} />
       )}
 
       {/* The gear, bottom-right, and the glass pane of quick settings it opens.
           It replaced the web-style header that held the same switches above
           every tab. Same suppression as the feedback launcher. */}
-      {!showOnboarding && !isBookOpen && !celebration && streakMoment === null && !sharePeriod && !showExamLaunch && !checkBusy && (
+      {!showOnboarding && !isBookOpen && !celebration && streakMoment === null && !sharePeriod && !showExamLaunch && !showCampusHello && !checkBusy && (
         <QuickSettings
           theme={theme}
           onToggleTheme={() => setState(p => ({ ...p, theme: p.theme === 'dark' ? 'light' : 'dark' }))}
@@ -3019,13 +3092,41 @@ const App: React.FC = () => {
           onOpenSupport={openSupport}
           membership={member ? { no: member.memberNo, inviteOpen: !!member.invite && !member.invite.redeemedAt, founding: member.source === 'founding' } : null}
           onOpenMembership={() => setMemberSheet('card')}
-          festive={festiveLive === 'none' ? null : {
+          onOpenCampus={offerCampus ? openCampus : undefined}
+          campusName={savedCampus?.name}
+          festive={festiveLive === 'none' || campus ? null : {
             theme: festiveLive,
             label: FESTIVE_LABEL[festiveLive],
             on: !festiveOff,
             onToggle: on => setFestiveOff(!on),
           }}
         />
+      )}
+
+      {showCampusHello && (
+        <React.Suspense fallback={null}>
+          <CampusHello
+            dark={theme === 'dark'}
+            name={profileCtl.ownProfile?.display_name?.trim().split(/\s+/)[0] || null}
+            onOpen={() => { closeCampusHello(); openCampus(); }}
+            onClose={closeCampusHello}
+          />
+        </React.Suspense>
+      )}
+      {campusOpen && (
+        <React.Suspense fallback={null}>
+          <CampusCollection
+            dark={theme === 'dark'}
+            picking={campusOpen.picking}
+            saved={savedCampus?.id ?? null}
+            preview={campusPreview}
+            art={campusArtState}
+            onPreview={setCampusPreview}
+            onRetry={() => setCampusTry(n => n + 1)}
+            onChoose={selectCampus}
+            onClose={() => { setCampusOpen(null); setCampusPreview(null); }}
+          />
+        </React.Suspense>
       )}
 
       {/* The daily streak moment: once a day, after the first session logged on

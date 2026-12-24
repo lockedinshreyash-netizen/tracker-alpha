@@ -40,6 +40,9 @@ interface Props {
   bare?: boolean;
   /** Opens the Support Alpha page. The last row of Settings, after "Talk to us". */
   onOpenSupport?: () => void;
+  /** Dream Campus Collection, while it is offered to this student. */
+  onOpenCampus?: () => void;
+  campusName?: string;
   /** A timer, Pomodoro or sprint is running or paused: the "Still studying?" limit can't be lowered then. */
   sessionArmed?: boolean;
 }
@@ -94,7 +97,7 @@ const SoundRow: React.FC<{ dark: boolean; delay: number }> = ({ dark, delay }) =
 
 const ReviewTab: React.FC<Props> = ({
   logs, score, onClearData, theme, user, onOpenAuth, onSignOut, onDeleteAccount, onLog,
-  examPreference, exams, currentClass, onChangeExams, showExam, onShowExam, activeSubjects, reminders, onChangeReminders, goalHours, bare = false, onOpenSupport, sessionArmed = false,
+  examPreference, exams, currentClass, onChangeExams, showExam, onShowExam, activeSubjects, reminders, onChangeReminders, goalHours, bare = false, onOpenSupport, onOpenCampus, campusName, sessionArmed = false,
 }) => {
   const [manualSubject, setManualSubject] = useState<Subject>('Physics');
   const [manualHours, setManualHours] = useState<string>('');
@@ -215,6 +218,12 @@ const ReviewTab: React.FC<Props> = ({
               {user && <button onClick={() => setDeleting(true)} className={`${btn} px-5 py-3 border ${danger}`}>Delete account</button>}
             </Row>
           </div>
+
+          {onOpenCampus && (
+            <Row dark={dark} delay={270} title="Dream Campus Collection ’27" detail={campusName ? <>Behind Alpha now: <b className={t.heading}>{campusName}</b>.</> : 'Put the college you’re working for behind Alpha.'}>
+              <button onClick={onOpenCampus} className={`${btn} px-5 py-3 ${campusName ? t.ghost : t.primary}`}>{campusName ? 'Change' : 'Pick your campus'}</button>
+            </Row>
+          )}
 
           <ReminderSettings
             prefs={reminders}

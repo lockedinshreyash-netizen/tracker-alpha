@@ -51,6 +51,9 @@ interface Props {
   /** Invite-only: this account's member number and whether its one gift is still to give. */
   membership?: { no: number | null; inviteOpen: boolean; founding: boolean } | null;
   onOpenMembership?: () => void;
+  /** Dream Campus Collection. Absent outside its season for anyone without a campus. */
+  onOpenCampus?: () => void;
+  campusName?: string;
   /** The festive theme an administrator has switched on, or null when none is
    *  live — and then there is no row at all, because there is nothing to turn off. */
   festive?: { theme: 'dussehra' | 'diwali' | 'winter'; label: string; on: boolean; onToggle: (on: boolean) => void } | null;
@@ -71,6 +74,7 @@ const MUTED = 'M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6';
 const MOON = 'M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z';
 const CAP = 'M2 9l10-5 10 5-10 5L2 9zM6 11v5c3 2 9 2 12 0v-5';
 const DOWNLOAD = 'M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3';
+const CAMPUS = 'M3 21h18M5 21v-8h14v8M9 21v-8M15 21v-8M3 13h18M7 13a5 5 0 0110 0M12 8V4';
 const CHEVRON = 'M9 18l6-6-6-6';
 const SPARKLE = 'M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4L12 3zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z';
 
@@ -113,7 +117,7 @@ const SYNC_DOT: Record<SyncStatus, string> = {
 
 const QuickSettings: React.FC<Props> = ({
   theme, onToggleTheme, currentClass, onClassChange, showClass = true, reminders, onChangeReminders,
-  user, profile, syncStatus, onSignIn, onOpenProfile, install, onOpenAll, onOpenSupport, membership = null, onOpenMembership, festive = null,
+  user, profile, syncStatus, onSignIn, onOpenProfile, install, onOpenAll, onOpenSupport, membership = null, onOpenMembership, onOpenCampus, campusName, festive = null,
 }) => {
   const dark = theme === 'dark';
   const sound = useSound();
@@ -257,6 +261,24 @@ const QuickSettings: React.FC<Props> = ({
                     </span>
                   </span>
                   {membership.inviteOpen && <i className="w-2 h-2 rounded-full bg-[#E10600] shrink-0" aria-hidden="true" />}
+                  <span className={muted}><Icon d={CHEVRON} size={16} /></span>
+                </button>
+              )}
+
+              {/* ── Dream Campus Collection ── */}
+              {onOpenCampus && (
+                <button
+                  type="button"
+                  onClick={() => { setOpen(false); onOpenCampus(); }}
+                  className={`${group} mt-3 w-full flex items-center gap-3 px-3.5 py-3 text-left active:scale-[0.99] transition-transform`}
+                >
+                  <span className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${dark ? 'bg-white/[0.06] border-white/10 text-white' : 'bg-white border-black/10 text-zinc-900'}`}>
+                    <Icon d={CAMPUS} size={20} />
+                  </span>
+                  <span className="flex-1 min-w-0">
+                    <span className={`block text-[15px] font-bold font-ui truncate ${ink}`}>Dream Campus Collection ’27</span>
+                    <span className={`block text-[12px] font-ui truncate ${muted}`}>{campusName ? `Yours: ${campusName}` : 'Put your dream college behind Alpha'}</span>
+                  </span>
                   <span className={muted}><Icon d={CHEVRON} size={16} /></span>
                 </button>
               )}

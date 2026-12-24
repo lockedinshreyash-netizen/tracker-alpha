@@ -1,5 +1,8 @@
 {
   "rewrites": [
     { "source": "/gift/:code", "destination": "/gift/index.html" }
+  ],
+  "headers": [
+    { "source": "/campus/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] }
   ]
 }

@@ -1,5 +1,6 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { Card, Eyebrow, btn, tokens } from '../ui/kit';
+import CampusSwitch from './CampusSwitch';
 import {
   FestiveTheme, announceLocalFlip, fetchFestiveTheme, setFestiveTheme,
 } from '../festive/useFestiveTheme';
@@ -35,7 +36,8 @@ const MiniApp: React.FC<{ dark: boolean }> = ({ dark }) => {
 };
 
 /**
- * Console → Theme. One switch, applied to every student at once.
+ * Console → Theme. One switch, applied to every student at once. Under it, the
+ * Dream Campus Collection's own on/off (CampusSwitch.tsx).
  *
  * The click calls `admin_set_festive_theme`, which re-checks `is_admin()` in
  * the database; Realtime then carries the new value to every open copy of
@@ -118,6 +120,8 @@ const ThemeAdmin: React.FC<Props> = ({ theme }) => {
           );
         })}
       </div>
+
+      <CampusSwitch dark={dark} />
     </div>
   );
 };

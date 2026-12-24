@@ -14,7 +14,7 @@ import React from 'react';
 import type { Crumb, SitePage } from './pages';
 
 /* The date the policy last changed. Not the deploy date. */
-const POLICY_EFFECTIVE = '2026-11-09';
+const POLICY_EFFECTIVE = '2026-12-24';
 const EFFECTIVE_LONG = '9 November 2026';
 const EMAIL = 'lockinhq@gmail.com';
 
@@ -150,6 +150,7 @@ const privacyPage = (): SitePage => {
                 <li><b>Ranks.</b> If you join the race, your display name and today’s study hours, and any race chat messages you post.</li>
                 <li><b>Groups.</b> The groups you’re in, the messages and reactions you send, and your hours and today’s tasks, only at the level you pick for each group.</li>
                 <li><b>Decks.</b> The decks and cards you make, images you add to them, and your review history.</li>
+                <li><b>Dream Campus.</b> If you put a college behind the app, which one you picked, so your other devices show it too.</li>
                 <li><b>Notes.</b> Off until you turn it on. Your notes stay on your device. If you’re signed in, a copy of your pages and the images in them is stored on our servers so your other devices get them. Only you can read them. Our staff can’t. Delete a page from the trash and its copy goes too.</li>
                 <li><b>Learn.</b> Off until you turn it on. The lectures you add, their titles, your bookmarks, notes and how much you watched stay on your device, locked with a key. We keep only that key, so signing out locks your shelf and signing back in opens it. We never see what is on it. Delete your account and the key goes, so no copy can be opened again. A backup file you save yourself isn’t locked. If you start the study clock from a lecture, that session is logged like any other, with its subject and chapter.</li>
                 <li><b>Books in Learn.</b> The PDFs you add stay on your device. We never upload them, and we never see them. Their titles, which pages are which chapter, your highlights, notes, snips and where you stopped are stored with your Learn shelf, locked the same way. The PDF files themselves are not locked: anyone using this device can open them, like any file you download. When you send something from a book somewhere else in Alpha, it goes where that feature keeps things: a flashcard to your decks on our server, a quote to your notes, a mistake to your error notebook.</li>

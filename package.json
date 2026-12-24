@@ -25,7 +25,8 @@
     "android:build": "node scripts/android.mjs build",
     "android:fingerprint": "node scripts/android.mjs fingerprint",
     "test:mocks": "node scripts/test-decks.mjs mocks",
-    "test:books": "node scripts/test-decks.mjs books"
+    "test:books": "node scripts/test-decks.mjs books",
+    "test:campus": "node scripts/test-decks.mjs campus"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.117.0",

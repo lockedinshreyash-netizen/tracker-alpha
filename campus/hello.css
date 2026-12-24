@@ -1,0 +1,85 @@
+/* A page from a magazine: paper or near-black, one column of type, and the
+   drawing running off the right edge. The campus draws itself in from the
+   ground up. The red is the button only. */
+.ch {
+  --bg: #0b0b0d; --ink: #fff; --body: rgba(255, 255, 255, 0.74); --soft: rgba(255, 255, 255, 0.56); --rule: rgba(255, 255, 255, 0.16);
+  position: fixed; inset: 0; z-index: 125; outline: none; overflow: hidden auto; overscroll-behavior: contain;
+  background: var(--bg); color: var(--ink);
+  display: flex; flex-direction: column;
+  animation: ch-fade 0.5s ease both;
+}
+.ch.is-light { --bg: #f2f0ec; --ink: #17150f; --body: rgba(23, 21, 15, 0.8); --soft: rgba(23, 21, 15, 0.62); --rule: rgba(23, 21, 15, 0.16); }
+@keyframes ch-fade { from { opacity: 0; } }
+@keyframes ch-rise { from { opacity: 0; transform: translateY(14px); } }
+
+.ch-art { position: absolute; right: 0; bottom: 0; width: min(76vw, 132vh); aspect-ratio: 16 / 9; pointer-events: none; }
+.ch-art img {
+  position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; user-select: none; opacity: 0;
+  transition: opacity 0.6s ease;
+  -webkit-mask-image: linear-gradient(90deg, transparent 4%, #000 46%); mask-image: linear-gradient(90deg, transparent 4%, #000 46%);
+}
+/* The last campus clears before the next one starts to draw. */
+.ch-art img.is-on { opacity: 1; transition: none; animation: ch-draw 2.6s cubic-bezier(0.3, 0, 0.2, 1) 0.6s both; }
+@keyframes ch-draw { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0 0 0 0); } }
+
+.ch-top { position: relative; display: flex; align-items: center; justify-content: space-between; padding: 26px clamp(24px, 6vw, 96px) 0; }
+.ch-mark { font-family: Georgia, serif; font-size: 34px; line-height: 1; }
+.ch-x { width: 44px; height: 44px; margin-right: -10px; border-radius: 50%; display: grid; place-items: center; color: var(--soft); }
+.ch-x:hover { color: var(--ink); }
+.ch button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+
+.ch-page { position: relative; margin: auto 0; padding: 24px clamp(24px, 6vw, 96px) 72px; max-width: calc(520px + 2 * clamp(24px, 6vw, 96px)); }
+.ch-page > * { animation: ch-rise 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.ch-page > :nth-child(1) { animation-delay: 0.25s; }
+.ch-page > :nth-child(2) { animation-delay: 0.35s; }
+.ch-page > :nth-child(3) { animation-delay: 0.55s; }
+.ch-page > :nth-child(4) { animation-delay: 0.75s; }
+.ch-page > :nth-child(5) { animation-delay: 0.9s; }
+.ch-kicker { margin: 0; font-family: 'Playfair Display', Georgia, serif; font-style: italic; font-size: 19px; color: var(--soft); }
+.ch h1 { margin: 12px 0 0; font-size: clamp(38px, 5.1vw, 74px); line-height: 0.99; letter-spacing: -0.035em; width: max-content; max-width: min(8.4em, 100vw - 44px); }
+.ch h1 em { font-family: 'Playfair Display', Georgia, serif; font-weight: 400; font-style: italic; letter-spacing: -0.02em; }
+.ch-letter { margin-top: 26px; max-width: 460px; }
+.ch-letter p { margin: 0; font-size: 17px; line-height: 1.6; color: var(--body); text-wrap: pretty; }
+.ch-letter p + p { margin-top: 14px; }
+.ch-sign { margin-top: 22px; }
+.ch-sign span { display: block; font-size: 13px; color: var(--soft); }
+.ch-sign .ch-name { font-family: 'Playfair Display', Georgia, serif; font-style: italic; font-size: 34px; line-height: 1.25; color: var(--ink); }
+.ch-act { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 24px; margin-top: 28px; }
+.ch-go {
+  display: inline-flex; align-items: center; gap: 10px; min-height: 54px; padding: 0 28px; border-radius: 27px;
+  background: #e10600; color: #fff; font-size: 16px; font-weight: 700; transition: transform 0.2s;
+}
+.ch-go svg { transition: transform 0.25s; }
+.ch-go:hover svg { transform: translateX(4px); }
+.ch-go:active { transform: scale(0.98); }
+.ch-later { min-height: 44px; font-size: 14px; font-weight: 500; color: var(--soft); }
+.ch-later:hover { color: var(--ink); }
+
+.ch-cap { position: absolute; right: clamp(24px, 6vw, 96px); bottom: calc(22px + env(safe-area-inset-bottom, 0px)); margin: 0; display: flex; gap: 14px; font-size: 13px; color: var(--soft); }
+.ch-cap i { font-family: 'Playfair Display', Georgia, serif; font-size: 14px; }
+.ch-cap span { padding-left: 14px; border-left: 1px solid var(--rule); animation: ch-fade 1s ease both; }
+
+/* A phone: the letter, then the drawing standing at the foot of the page. */
+@media (max-width: 767px) {
+  .ch-top { padding: 16px 22px 0; }
+  .ch-page { order: 1; margin: 0; padding: 14px 22px 0; max-width: none; }
+  .ch-kicker { font-size: 17px; }
+  .ch h1 { font-size: clamp(36px, 11.4vw, 50px); margin-top: 8px; }
+  .ch-letter { margin-top: 18px; }
+  .ch-letter p { font-size: 16px; line-height: 1.52; }
+  .ch-letter p + p { margin-top: 11px; }
+  .ch-sign { margin-top: 14px; }
+  .ch-sign .ch-name { font-size: 29px; }
+  .ch-act { margin-top: 18px; flex-direction: column; align-items: stretch; gap: 4px; }
+  .ch-go { justify-content: center; }
+  .ch-art { order: 2; position: relative; flex: 1 0 190px; width: 100%; aspect-ratio: auto; overflow: hidden; }
+  .ch-art img {
+    inset: auto; bottom: 0; --h: max(100%, 52vw); height: var(--h); width: auto; aspect-ratio: 16 / 9; left: 50%;
+    translate: calc(var(--fx) * -100%) 0; -webkit-mask-image: none; mask-image: none;
+  }
+  .ch-cap { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ch, .ch-page > *, .ch-art img.is-on, .ch-cap span { animation: none; }
+  .ch-art img { transition: none; }
+}

@@ -898,4 +898,10 @@ export interface AppState {
   /* Learn is opt-in the same way (learn/pref.ts). Only this decision syncs:
      the lecture library is device-local and encrypted (learn/store.ts). */
   learn?: import('./learn/pref').LearnPref;
+  /* Dream Campus Collection: the campus behind the app (campus/pref.ts). A
+     dated decision too; `id: null` is "back to the default". */
+  campus?: import('./campus/pref').CampusPref;
+  /* When they read the founder's note about it (campus/CampusHello.tsx).
+     Synced, so it greets a student once and not once per device. */
+  campusHelloAt?: number;
 }

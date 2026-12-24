@@ -1,0 +1,90 @@
+/* The campus behind the app. The sheet is 16:9 with its ground near the foot:
+   a wide screen is covered by it, a phone sees a window centred on the
+   landmark (--fx, 0–1 across the sheet). */
+.campus-layer { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+.campus-layer > img {
+  position: absolute; bottom: 0; max-width: none; user-select: none;
+  --w: max(100vw, 177.78vh); width: var(--w); height: auto;
+  left: calc((100vw - var(--w)) * var(--fx));
+}
+.campus-layer.is-dark > img { opacity: 0.62; }
+.campus-layer.is-light > img { opacity: 0.6; }
+@media (max-width: 767px) {
+  .campus-layer > img { --w: 124vh; left: calc(50vw - var(--w) * var(--fx)); }
+}
+
+/* ── Glass over the campus ──
+   Cards become clear glass: a thin tint, a lit top edge, a sheen from the top
+   left, and only a breath of blur. The drawing is hairlines, so the usual
+   18px frost would erase it; 2.5px softens the lines just enough that they
+   fall behind the text. What keeps text readable is the tint plus stronger
+   muted ink, not the blur.
+   <main> only: sheets and menus are portals and stay solid. The blur is for
+   fine pointers (on a phone it re-runs under every card on every scrolled
+   frame), so phones get a denser tint. Cards holding fixed UI never blur,
+   for the reasons index.css gives under GLASS THEME. */
+html.campus-dark main {
+  --cg-tint: rgba(15, 15, 19, 0.74);
+  --cg-edge: rgba(255, 255, 255, 0.13);
+  --cg-sheen: linear-gradient(155deg, rgba(255, 255, 255, 0.075) 0%, rgba(255, 255, 255, 0.018) 30%, rgba(255, 255, 255, 0) 60%);
+  --cg-lit: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 0 0.5px rgba(255, 255, 255, 0.04), 0 14px 36px -18px rgba(0, 0, 0, 0.7);
+  --cg-inset: rgba(255, 255, 255, 0.045);
+}
+html.campus-light main {
+  --cg-tint: rgba(255, 255, 255, 0.7);
+  --cg-edge: rgba(255, 255, 255, 0.95);
+  --cg-sheen: linear-gradient(155deg, rgba(255, 255, 255, 0.7) 0%, rgba(255, 255, 255, 0.16) 34%, rgba(255, 255, 255, 0) 62%);
+  --cg-lit: inset 0 1px 0 #fff, 0 0 0 0.5px rgba(40, 36, 28, 0.1), 0 14px 34px -20px rgba(60, 52, 36, 0.35);
+  --cg-inset: rgba(255, 255, 255, 0.5);
+}
+html.campus-dark main .bg-\[\#111114\],
+html.campus-light main .bg-white.border-zinc-100,
+html.campus-light main .bg-white.shadow-sm {
+  background-color: var(--cg-tint) !important;
+  background-image: var(--cg-sheen);
+  border-color: var(--cg-edge);
+  box-shadow: var(--cg-lit);
+}
+/* Tiles inside a card: a second, thinner pane rather than a solid block. */
+html.campus-light main .bg-zinc-50 { background-color: var(--cg-inset) !important; }
+html.campus-dark main .bg-white\/\[0\.025\],
+html.campus-dark main .bg-white\/\[0\.03\] { background-color: var(--cg-inset) !important; }
+
+@media (hover: hover) and (pointer: fine) {
+  html.campus-dark main { --cg-tint: rgba(15, 15, 19, 0.52); }
+  html.campus-light main { --cg-tint: rgba(255, 255, 255, 0.5); }
+  html.campus-dark main .bg-\[\#111114\]:not(.glass-flat):not(:has(.fixed, [style*='position: fixed'], .lg-lens)),
+  html.campus-light main .bg-white.border-zinc-100:not(.glass-flat):not(:has(.fixed, [style*='position: fixed'], .lg-lens)),
+  html.campus-light main .bg-white.shadow-sm:not(.glass-flat):not(:has(.fixed, [style*='position: fixed'], .lg-lens)) {
+    -webkit-backdrop-filter: blur(2.5px) saturate(1.3);
+    backdrop-filter: blur(2.5px) saturate(1.3);
+  }
+}
+
+/* Quiet text one step stronger: grey on glass over linework is what goes first. */
+html.campus-dark main .text-zinc-500 { color: #b0b0b8; }
+html.campus-dark main .text-zinc-600 { color: #9a9aa3; }
+html.campus-light main .text-zinc-400 { color: #67676f; }
+html.campus-light main .text-zinc-500 { color: #52525b; }
+
+/* Text with no card under it (page titles, filter rows, hints) sits straight on
+   the drawing, so it carries a halo of the page's own colour that clears the
+   lines around each letter. Anything with a ground of its own drops it. */
+html.campus-dark main { --cg-paper: #0b0b0d; }
+html.campus-light main { --cg-paper: #f2f0ec; }
+html[class*='campus-'] main {
+  text-shadow: 0 0 2px var(--cg-paper), 0 0 4px var(--cg-paper), 0 0 6px var(--cg-paper), 0 0 9px var(--cg-paper), 0 0 14px var(--cg-paper);
+}
+html[class*='campus-'] main :is([class^='bg-'], [class*=' bg-'], [style*='background']) { text-shadow: none; }
+
+/* An unselected Chip is only an outline: here it becomes a small glass pill. */
+html[class*='campus-'] main button.rounded-full.border:not([class*=' bg-']):not([style*='background']) {
+  background-color: var(--cg-tint);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  html.campus-dark main { --cg-tint: #111114; --cg-sheen: none; }
+  html.campus-light main { --cg-tint: #fff; --cg-sheen: none; }
+}
