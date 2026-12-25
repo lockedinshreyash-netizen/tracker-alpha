@@ -1,4 +1,4 @@
-"""Download every JEE Main B.Tech shift of 2024-2026 and NTA's final answer keys.
+"""Download the JEE Main B.Tech shifts of 2020-2026 and NTA's final answer keys.
 
 Papers are NTA's own CBT exports: the master paper for a shift, or a candidate's
 response sheet for it (same question and option ids, and the same images). Most
@@ -58,6 +58,101 @@ SESSION_KEYS = {
     "key-2025-s2.pdf": f"{NTA_CDN}/2025/04/2025041892.pdf",
 }
 
+# 2020-2023, from the same mirror. The file name only says where to look: nta.py
+# takes the date and shift from the page of NTA's key the question ids are on.
+# January 2020 is absent on purpose: those exports carry no question ids, so
+# their answers can't be matched. January 2023 isn't on the mirror.
+OLDER = {
+    "2020-0902-S1": "BTech-2-Sep-2020-S1.pdf",
+    "2020-0902-S2": "BTech-2-Sep-2020-S2.pdf",
+    "2020-0903-S1": "BTech-3-Sep-2020-S1.pdf",
+    "2020-0903-S2": "BTech-3-Sep-2020-S2.pdf",
+    "2020-0904-S1": "BTech-4-Sep-2020-S1.pdf",
+    "2020-0904-S2": "BTech-4-Sep-2020-S2.pdf",
+    "2020-0905-S1": "BTech-5-Sep-2020-S1.pdf",
+    "2020-0905-S2": "BTech-5-Sep-2020-S2.pdf",
+    "2020-0906-S1": "BTech-6-Sep-2020-S1.pdf",
+    "2020-0906-S2": "BTech-6-Sep-2020-S2.pdf",
+    "2021-0224-S1": "BTech-24-Feb-2021-S1.pdf",
+    "2021-0224-S2": "BTech-24-Feb-2021-S2.pdf",
+    "2021-0225-S1": "BTech-25-Feb-2021-S1.pdf",
+    "2021-0225-S2": "BTech-25-Feb-2021-S2.pdf",
+    "2021-0226-S1": "BTech-26-Feb-2021-S1.pdf",
+    "2021-0226-S2": "BTech-26-Feb-2021-S2.pdf",
+    "2021-0316-S1": "BTech-16-Mar-2021-S1.pdf",
+    "2021-0316-S2": "BTech-16-Mar-2021-S2.pdf",
+    "2021-0317-S1": "BTech-17-Mar-2021-S1.pdf",
+    "2021-0317-S2": "BTech-17-Mar-2021-S2.pdf",
+    "2021-0318-S1": "BTech-18-Mar-2021-S1.pdf",
+    "2021-0318-S2": "BTech-18-Mar-2021-S2.pdf",
+    "2021-0722-S2": "BTech-22-Jul-2021-S2.pdf",
+    "2021-0725-S1": "BTech-25-Jul-2021-S1.pdf",
+    "2021-0725-S2": "BTech-25-Jul-2021-S2.pdf",
+    "2021-0727-S1": "BTech-27-Jul-2021-S1.pdf",
+    "2021-0727-S2": "BTech-27-Jul-2021-S2.pdf",
+    "2021-0803-S1": "BTech-3-Aug-2021-S1.pdf",
+    "2021-0803-S2": "BTech-3-Aug-2021-S2.pdf",
+    "2021-0804-S1": "BTech-4-Aug-2021-S1.pdf",
+    "2021-0804-S2": "BTech-4-Aug-2021-S2.pdf",
+    "2021-0826-S1": "BTech-26-Aug-2021-S1.pdf",
+    "2021-0826-S2": "BTech-26-Aug-2021-S2.pdf",
+    "2021-0827-S1": "BTech-27-Aug-2021-S1.pdf",
+    "2021-0827-S2": "BTech-27-Aug-2021-S2.pdf",
+    "2021-0831-S1": "BTech-31-Aug-2021-S1.pdf",
+    "2021-0831-S2": "BTech-31-Aug-2021-S2.pdf",
+    "2021-0901-S2": "BTech-1-Sep-2021-S2.pdf",
+    "2022-0624-S1": "BTech-24-June-2022-S1.pdf",
+    "2022-0624-S2": "BTech-24-June-2022-S2.pdf",
+    "2022-0625-S1": "BTech-25-June-2022-S1.pdf",
+    "2022-0625-S2": "BTech-25-June-2022-S2.pdf",
+    "2022-0626-S1": "BTech-26-June-2022-S1.pdf",
+    "2022-0626-S2": "BTech-26-June-2022-S2.pdf",
+    "2022-0627-S1": "BTech-27-June-2022-S1.pdf",
+    "2022-0627-S2": "BTech-27-June-2022-S2.pdf",
+    "2022-0628-S1": "BTech-28-June-2022-S1.pdf",
+    "2022-0628-S2": "BTech-28-June-2022-S2.pdf",
+    "2022-0629-S1": "BTech-29-June-2022-S1.pdf",
+    "2022-0629-S2": "BTech-29-June-2022-S2.pdf",
+    "2022-0630-S1": "BTech-30-June-2022-S1.pdf",
+    "2022-0725-S1": "BTech-25-Jul-2022-S1.pdf",
+    "2022-0725-S2": "BTech-25-Jul-2022-S2.pdf",
+    "2022-0726-S1": "BTech-26-Jul-2022-S1.pdf",
+    "2022-0726-S2": "BTech-26-Jul-2022-S2.pdf",
+    "2022-0727-S1": "BTech-27-Jul-2022-S1.pdf",
+    "2022-0727-S2": "BTech-27-Jul-2022-S2.pdf",
+    "2022-0728-S1": "BTech-28-Jul-2022-S1.pdf",
+    "2022-0728-S2": "BTech-28-Jul-2022-S2.pdf",
+    "2022-0729-S1": "BTech-29-Jul-2022-S1.pdf",
+    "2022-0729-S2": "BTech-29-Jul-2022-S2.pdf",
+    "2022-0730-S2": "BTech-30-Jul-2022-S2.pdf",
+    "2023-0406-S1": "BTech-6-Apr-2023-S1.pdf",
+    "2023-0406-S2": "BTech-6-Apr-2023-S2.pdf",
+    "2023-0408-S1": "BTech-8-Apr-2023-S1.pdf",
+    "2023-0408-S2": "BTech-8-Apr-2023-S2.pdf",
+    "2023-0410-S1": "BTech-10-Apr-2023-S1.pdf",
+    "2023-0410-S2": "BTech-10-Apr-2023-S2.pdf",
+    "2023-0411-S1": "BTech-11-Apr-2023-S1.pdf",
+    "2023-0411-S2": "BTech-11-Apr-2023-S2.pdf",
+    "2023-0412-S1": "BTech-12-Apr-2023-S1.pdf",
+    "2023-0413-S1": "BTech-13-Apr-2023-S1.pdf",
+    "2023-0413-S2": "BTech-13-Apr-2023-S2.pdf",
+    "2023-0415-S1": "BTech-15-Apr-2023-S1.pdf",
+}
+
+WAYBACK = "https://web.archive.org/web"
+NTA_NIC = "https://jeemain.nta.nic.in"
+# NTA's final keys, one PDF per session, one page per shift (and per medium in early 2021).
+OLDER_KEYS = {
+    "key-2020-s2.pdf": f"{WAYBACK}/20200912215228id_/{NTA_NIC}/WebInfo/Handler/FileHandler.ashx?i=File&ii=683&iii=Y",
+    "key-2021-s1.pdf": f"{WAYBACK}/20210307171330id_/{NTA_NIC}/webinfo2021/File/GetFile?FileId=21&LangId=P",
+    "key-2021-s2.pdf": f"{WAYBACK}/20210324154058id_/{NTA_NIC}/webinfo2021/File/GetFile?FileId=31&LangId=P",
+    "key-2021-s3.pdf": "https://nta.ac.in/Download/Notice/Notice_20210805201854.pdf",
+    "key-2021-s4.pdf": "https://nta.ac.in/Download/Notice/Notice_20210915141450.pdf",
+    "key-2022-s1.pdf": f"{NTA_CDN}/2022/07/2022070665.pdf",
+    "key-2022-s2.pdf": f"{NTA_CDN}/2022/08/2022080776.pdf",
+    "key-2023-s2.pdf": f"{NTA_CDN}/2023/04/2023042419.pdf",
+}
+
 
 def ordinal(d: int) -> str:
     return f"{d}{'th' if 11 <= d % 100 <= 13 else {1: 'st', 2: 'nd', 3: 'rd'}.get(d % 10, 'th')}"
@@ -109,7 +204,7 @@ def fetch(name: str, urls: list) -> str:
 def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     manifest, missing = [], []
-    for name, url in SESSION_KEYS.items():
+    for name, url in {**SESSION_KEYS, **OLDER_KEYS}.items():
         st = fetch(name, [url])
         print(f"{st:7} {name}")
         if st == "MISSING":
@@ -126,6 +221,14 @@ def main() -> int:
             if kst == "MISSING":
                 missing.append(key)
             manifest.append({"id": pid, "paper": f"{pid}.pdf", "key": key, "year": y, "date": f"{y}-{m:02d}-{d:02d}", "shift": s})
+    for pid, file in OLDER.items():
+        st = fetch(f"{pid}.pdf", [f"{MIRROR}/2026/01/{file}"])
+        print(f"{st:7} {pid}")
+        if st == "MISSING":
+            missing.append(pid)
+        y, md, sh = int(pid[:4]), pid[5:9], int(pid[-1])
+        manifest.append({"id": pid, "paper": f"{pid}.pdf", "keys": [k for k in OLDER_KEYS if k.startswith(f"key-{y}")],
+                         "year": y, "date": f"{y}-{md[:2]}-{md[2:]}", "shift": sh})
     (OUT / "manifest.json").write_text(json.dumps(manifest, indent=1))
     print(f"\n{len(manifest)} shifts, {len(missing)} missing: {' '.join(missing) or '-'}")
     return 1 if missing else 0

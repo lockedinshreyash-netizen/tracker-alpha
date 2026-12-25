@@ -321,8 +321,12 @@ const fromPyq = (r: any): BankQuestion => ({
   classId: r.class_id ?? null,
   chapter: r.chapter ?? null,
   topic: null,
-  year: r.exam_date ? Number(String(r.exam_date).slice(0, 4)) : null,
+  year: r.year ?? (r.exam_date ? Number(String(r.exam_date).slice(0, 4)) : null),
   shift: r.paper ?? null,
+  source: r.source ?? 'nta',
+  label: r.label ?? null,
+  // Before pyq.sql grew the column, every row was one of NTA's own JEE Main questions.
+  exams: Array.isArray(r.compatible_exams) ? r.compatible_exams : ['mains'],
   difficulty: null,
   confidence: null,
   status: 'ready',
@@ -334,12 +338,16 @@ const fromPyq = (r: any): BankQuestion => ({
 export const fetchPyqIndex = async (): Promise<BankQuestion[]> => {
   const out: BankQuestion[] = [];
   const page = 1000;
-  for (let from = 0; ; from += page) {
+  const read = async (from: number) => {
     const { data, error } = await supabase.rpc('pyq_index').range(from, from + page - 1);
     fail(error, 'Loading the bank');
-    const rows = (data ?? []) as unknown[];
-    out.push(...rows.map(fromPyq));
-    if (rows.length < page) break;
+    return (data ?? []) as unknown[];
+  };
+  // Four pages at a time: the bank is several thousand rows, and one after another is a visible wait.
+  for (let from = 0; ; from += page * 4) {
+    const pages = await Promise.all([0, 1, 2, 3].map(i => read(from + i * page)));
+    pages.forEach(rows => out.push(...rows.map(fromPyq)));
+    if (pages[3].length < page) break;
   }
   return out;
 };
@@ -349,7 +357,7 @@ export const createPyqPaper = async (p: { name: string; kind: PaperKind; bluepri
   const { data, error } = await supabase.rpc('pyq_create_paper', {
     p_name: p.name, p_kind: p.kind, p_blueprint: p.blueprint, p_seed: p.seed, p_question_ids: p.questionIds,
   });
-  if (error?.code === '54000') throw new Error('That’s 12 papers today. Come back tomorrow.');
+  if (error?.code === '54000') throw new Error('That’s today’s question limit. Come back tomorrow.');
   fail(error, 'Creating the paper');
   const row = Array.isArray(data) ? data[0] : data;
   if (!row) throw new Error('Creating the paper: no paper came back.');
@@ -365,12 +373,19 @@ export const fetchPaperQuestions = async (paperId: string): Promise<BankQuestion
 
 export interface PaperAnswer { answer: QAnswer | null; searchText: string | null }
 
-/** Question id → NTA's answer and its search words. Given once the paper is submitted, or at once for practice. */
+/** Question id → NTA's answer and its search words. Given once the paper is submitted. */
 export const fetchPaperAnswers = async (paperId: string): Promise<Map<string, PaperAnswer>> => {
   const { data, error } = await supabase.rpc('pyq_paper_answers', { p_paper: paperId });
   fail(error, 'Loading the answers');
   return new Map(((data ?? []) as { id: string; answer: QAnswer | null; search_text?: string | null }[])
     .map(r => [r.id, { answer: r.answer ?? null, searchText: r.search_text ?? null }]));
+};
+
+/** One answer, for a question whose time ran out. The server gives it only for a time-capped practice paper of your own. */
+export const revealAnswer = async (paperId: string, questionId: string): Promise<QAnswer | null> => {
+  const { data, error } = await supabase.rpc('pyq_reveal_answer', { p_paper: paperId, p_question: questionId });
+  fail(error, 'Loading the answer');
+  return (data as QAnswer | null) ?? null;
 };
 
 /** Merges answers (and search words) into a paper's questions. */

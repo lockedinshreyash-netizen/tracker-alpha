@@ -43,9 +43,9 @@ export default function PyqCover({ dark, questions, shifts, tagged, nextLabel, b
       <section className="pq-hero">
         <span className="pq-new"><i />New in Alpha</span>
         <h1 className="pq-title">Real papers<span className="pq-stop">.</span></h1>
-        <p className="pq-lede">JEE Main, exactly as NTA set it.</p>
+        <p className="pq-lede">JEE Main, straight from NTA.</p>
         <p className="pq-line">
-          {shifts} real shifts. {questions.toLocaleString('en-IN')} questions. NTA’s own question papers and answer keys. Sit one tonight.
+          {shifts} real papers. {questions.toLocaleString('en-IN')} questions. NTA’s own question papers and answer keys. Sit one tonight.
         </p>
         <div className="pq-cta">
           <button type="button" className="pq-btn pq-btn-lg" onClick={onStart} disabled={busy || !nextLabel}>
@@ -106,7 +106,7 @@ export default function PyqCover({ dark, questions, shifts, tagged, nextLabel, b
         <div className="pq-reason">
           <span className="pq-num">+4 −1</span>
           <h2>NTA’s rules.</h2>
-          <p>An answer counts only when you save it. The clock never stops. Answers show the moment you submit.</p>
+          <p>An answer counts only when you save it. The clock runs out like the real one. Answers show the moment you submit.</p>
         </div>
         <div className="pq-reason">
           <span className="pq-num">{Math.floor(tagged)}%</span>

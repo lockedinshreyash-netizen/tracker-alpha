@@ -30,6 +30,9 @@ ROOT = pathlib.Path(__file__).resolve().parent
 OUT = ROOT / "out"
 TAGS = ROOT / "tags.json"
 GOLD = ROOT / "gold"
+# High-confidence tags for the 2020-2023 papers, made on this machine from the same
+# OCR text by a small classifier trained on tags.json (see README). tags.json wins.
+LOCAL = ROOT / "tags_local.json"
 CHAPTERS = json.loads((ROOT.parent / "qbank" / "chapters.json").read_text())
 
 
@@ -49,17 +52,19 @@ def bundles():
 
 def apply() -> int:
     tags = json.loads(TAGS.read_text()) if TAGS.exists() else {}
+    local = json.loads(LOCAL.read_text()) if LOCAL.exists() else {}
     n = tagged = unknown = 0
     per: dict = {}
     for folder, b in bundles():
         for q in b["questions"]:
-            key = tags.get(q["ntaId"])
+            sure = q["ntaId"] in tags
+            key = tags[q["ntaId"]] if sure else local.get(q["ntaId"])
             if key and key not in known(q["subject"]):
                 unknown += 1
                 key = None
             if key:
                 cls, chapter = key.split("|", 1)
-                q["classId"], q["chapter"], q["confidence"] = int(cls), chapter, 1.0
+                q["classId"], q["chapter"], q["confidence"] = int(cls), chapter, 1.0 if sure else 0.97
             else:
                 q["classId"], q["chapter"], q["confidence"] = None, None, None
             n += 1

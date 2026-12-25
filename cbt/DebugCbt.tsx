@@ -8,12 +8,15 @@ import { getChaptersFor } from '../constants';
 import { getWeight } from '../content';
 import { ErrorEntry, MockTest } from '../types';
 import ErrorQuiz from '../mocks/ErrorQuiz';
-import { BankQuestion, CbtPaper, CbtSubject, Resp } from './types';
+import { BankQuestion, CbtPaper, CbtSubject, Resp, StyleId } from './types';
 import { generatePaper, paperTitle, shiftLabel } from './generate';
 import PyqCover from './PyqCover';
 import PyqHome, { shiftCards } from './PyqHome';
 import { scorePaper } from './score';
 import CbtExam from './CbtExam';
+import GenerateSheet from './GenerateSheet';
+import { withCap } from './cap';
+import { STYLE_IDS } from './styles';
 import PaperReview from './PaperReview';
 
 const FIGURE = `data:image/svg+xml;utf8,${encodeURIComponent(
@@ -99,6 +102,25 @@ const ntaShift = (paper: string, k: number): BankQuestion[] => {
   return out;
 };
 
+/* Text questions for the other exams' patterns: enough one-corrects for MHT CET,
+   and JEE Advanced's three kinds. A and C are right in every multi-correct. */
+const styleFixture = (): BankQuestion[] => (['Physics', 'Chemistry', 'Maths'] as CbtSubject[]).flatMap((subject, s) =>
+  Array.from({ length: 90 }, (_, i) => {
+    const advanced = i >= 60;
+    const kind = !advanced ? 'mcq' as const : (['mcq', 'multi', 'numerical'] as const)[i % 3];
+    const classId = i % 4 === 0 ? 11 as const : 12 as const;
+    const chapters = getChaptersFor('JEE', classId, subject);
+    return {
+      id: `00000000-0000-4000-a${s}00-${String(i).padStart(12, '0')}`, sourceId: 'pyq', number: null, kind,
+      body: `${BODIES[subject][i % 3].replace(' [[fig:0]]', '')} (${i + 1})`, options: kind === 'numerical' ? null : OPTIONS[i % 3],
+      answer: kind === 'multi' ? { options: [0, 2] } : kind === 'numerical' ? { value: 4 } : { option: 1 },
+      figures: [], subject, classId: advanced ? null : classId, chapter: advanced ? null : chapters[i % chapters.length], topic: null,
+      year: advanced ? 2020 : 2025, shift: null, difficulty: null, confidence: null, status: 'ready', textHash: `s${s}${i}`,
+      source: advanced ? 'jeebench' : 'pw', label: advanced ? `JEE Advanced ${2016 + (i % 8)} Paper ${1 + (i % 2)}` : 'JEE Main 2025 · April',
+      exams: advanced ? ['advanced'] : ['mains', 'bitsat', 'mhtcet'],
+    };
+  }));
+
 /* NTA papers' cover and home, on fixture papers: a shift sat with a score,
    one unfinished, a mixed paper waiting for its review. */
 const fakePaper = (id: string, spec: CbtPaper['blueprint']['spec'], name: string, o: Partial<CbtPaper>): CbtPaper => ({
@@ -134,20 +156,27 @@ const NtaBoard: React.FC<{ view: 'cover' | 'home' | 'home-new' | 'home-done'; da
       onShift={() => {}}
       onOpen={() => {}}
       onBuild={() => {}}
+      onCap={() => {}}
+      index={[...questions, ...styleFixture()]}
+      styles={STYLE_IDS}
+      onStyle={() => {}}
+      onCustom={() => {}}
     />
   );
 };
 
 const DebugCbt: React.FC = () => {
   const [dark, setDark] = useState(true);
-  const questions = useMemo(() => [...fixture(), ...ntaFixture()], []);
+  const questions = useMemo(() => [...fixture(), ...ntaFixture(), ...styleFixture()], []);
   const byId = useMemo(() => new Map(questions.map(q => [q.id, q])), [questions]);
   const [paper, setPaper] = useState<CbtPaper | null>(null);
   const [mode, setMode] = useState<'exam' | 'review' | 'quiz' | null>(null);
   const [board, setBoard] = useState<'cover' | 'home' | 'home-new' | 'home-done' | null>(null);
   const [saved, setSaved] = useState<{ mock: MockTest; errors: ErrorEntry[] } | null>(null);
 
-  const build = (kind: 'full' | 'subject' | 'shift', practice = false) => {
+  const [sheet, setSheet] = useState<'practice' | 'mock' | 'mhtcet' | 'custom' | null>(null);
+
+  const build = (kind: 'full' | 'subject' | 'shift', practice = false, capSecs: number | null = null) => {
     const spec = kind === 'full' ? { kind } as const : kind === 'shift' ? { kind, paper: '2026-0402-S1' } as const : { kind, subject: 'Physics' as CbtSubject } as const;
     const g = generatePaper({
       pyq: kind === 'shift',
@@ -155,7 +184,15 @@ const DebugCbt: React.FC = () => {
       weightOf: q => getWeight('JEE', q.classId as 11 | 12, q.subject, q.chapter as string)?.percent ?? 1.5, now: Date.now(), seed: 7,
     });
     const id = `debug-${kind}-${Date.now()}`;
-    setPaper({ id, bank: kind === 'shift' ? 'pyq' : 'private', name: `${practice ? 'Practice · ' : ''}${paperTitle(spec)}`, kind, blueprint: { ...g.blueprint, mode: practice ? 'practice' : 'mock' }, seed: 7, questionIds: g.questionIds, responses: {}, startedAt: null, usedMs: null, submittedAt: null, score: null, mockId: null, createdAt: new Date().toISOString() });
+    setPaper({ id, bank: kind === 'shift' ? 'pyq' : 'private', name: `${practice ? 'Practice · ' : ''}${paperTitle(spec)}`, kind, blueprint: { ...withCap(g.blueprint, capSecs), mode: practice ? 'practice' : 'mock' }, seed: 7, questionIds: g.questionIds, responses: {}, startedAt: null, usedMs: null, submittedAt: null, score: null, mockId: null, createdAt: new Date().toISOString() });
+    setSaved(null);
+    setMode('exam');
+  };
+
+  const buildStyle = (style: StyleId) => {
+    const spec = { kind: 'style' as const, style };
+    const g = generatePaper({ pyq: true, questions, spec, lastSeen: new Map(), openErrors: new Set(), weakChapters: new Set(), allowedChapters: null, weightOf: () => 1, now: Date.now(), seed: 7 });
+    setPaper({ id: `debug-${style}-${Date.now()}`, bank: 'pyq', name: paperTitle(spec), kind: 'style', blueprint: { ...g.blueprint, mode: 'mock' }, seed: 7, questionIds: g.questionIds, responses: {}, startedAt: null, usedMs: null, submittedAt: null, score: null, mockId: null, createdAt: new Date().toISOString() });
     setSaved(null);
     setMode('exam');
   };
@@ -176,6 +213,13 @@ const DebugCbt: React.FC = () => {
         <button className="px-4 py-2 rounded-lg border" onClick={() => build('subject')}>Physics paper</button>
         <button className="px-4 py-2 rounded-lg border" onClick={() => build('shift')}>NTA shift</button>
         <button className="px-4 py-2 rounded-lg border" onClick={() => build('shift', true)}>Practice shift</button>
+        <button className="px-4 py-2 rounded-lg border" onClick={() => build('subject', true, 8)}>Practice, 8 s cap</button>
+        <button className="px-4 py-2 rounded-lg border" onClick={() => build('subject', false, 8)}>Mock, 8 s cap</button>
+        <button className="px-4 py-2 rounded-lg border" onClick={() => setSheet('practice')}>Practice sheet</button>
+        <button className="px-4 py-2 rounded-lg border" onClick={() => setSheet('mock')}>Mock sheet</button>
+        {STYLE_IDS.map(id => <button key={id} className="px-4 py-2 rounded-lg border" onClick={() => buildStyle(id)}>{id}</button>)}
+        <button className="px-4 py-2 rounded-lg border" onClick={() => setSheet('mhtcet')}>Style sheet</button>
+        <button className="px-4 py-2 rounded-lg border" onClick={() => setSheet('custom')}>Custom sheet</button>
         <button className="px-4 py-2 rounded-lg border" onClick={() => setDark(d => !d)}>{dark ? 'Light' : 'Dark'}</button>
         {(['cover', 'home', 'home-new', 'home-done'] as const).map(b => (
           <button key={b} className={`px-4 py-2 rounded-lg border ${board === b ? 'bg-white/10' : ''}`} onClick={() => setBoard(x => (x === b ? null : b))}>NTA {b}</button>
@@ -187,6 +231,28 @@ const DebugCbt: React.FC = () => {
 
       {board && <div className="mt-10 max-w-[1024px] mx-auto"><NtaBoard view={board} dark={dark} questions={questions.filter(q => q.sourceId === 'pyq')} /></div>}
 
+      {sheet && (
+        <GenerateSheet
+          questions={questions}
+          progress={[]}
+          lastSeen={new Map()}
+          openErrors={new Set()}
+          weakChapters={new Set()}
+          dark={dark}
+          busy={false}
+          pyq
+          mode={sheet === 'practice' ? 'practice' : 'mock'}
+          custom={sheet === 'custom'}
+          style={sheet === 'mhtcet' ? sheet : undefined}
+          onStart={(spec, seed, g) => {
+            setSheet(null);
+            setPaper({ id: `debug-sheet-${Date.now()}`, bank: 'private', name: paperTitle(spec), kind: spec.kind, blueprint: g.blueprint, seed, questionIds: g.questionIds, responses: {}, startedAt: null, usedMs: null, submittedAt: null, score: null, mockId: null, createdAt: new Date().toISOString() });
+            setSaved(null);
+            setMode('exam');
+          }}
+          onClose={() => setSheet(null)}
+        />
+      )}
       {paper && mode === 'exam' && (
         <CbtExam paper={paper} questions={byId} dark={dark} onProgress={() => {}} onSubmit={submit} onLeave={() => setMode(null)} />
       )}
@@ -198,6 +264,7 @@ const DebugCbt: React.FC = () => {
           tests={[]}
           errors={[]}
           today="2026-10-04"
+          onRetry={ids => { console.info("retry", ids.length); }}
           onSave={saved ? undefined : (mock, errors) => { setSaved({ mock, errors }); setMode(null); }}
           onClose={() => setMode(null)}
         />

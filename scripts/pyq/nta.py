@@ -11,6 +11,13 @@ Two layouts are understood:
      Only the images and the ids are taken; the candidate's name, roll number,
      chosen options and typed answers are never read into the output.
 
+  C. the 2022 item papers ("Item No: 1 / Question ID: ..." or "Q: 1 / ItemCode:
+     ..."), options labelled A-D. Their ids are short and could repeat between
+     shifts, so they are stored as 22 + MMDD + shift + NTA's id.
+
+2020-2023 keys have one page per shift. A paper is matched to the page its ids
+are on, and that page, not the file name, says which shift it is.
+
 Every paper must pass its self-checks or no bundle is written:
   - the question count per subject matches the pattern (header counts when given),
   - every MCQ has four option images and four option ids,
@@ -36,6 +43,8 @@ import sys
 
 import fitz  # PyMuPDF
 from PIL import Image, ImageChops
+
+fitz.TOOLS.mupdf_display_errors(False)  # broken mirrors would print thousands of lines
 
 ROOT = pathlib.Path(__file__).resolve().parent
 PAPERS = ROOT / "papers"
@@ -100,11 +109,75 @@ def key_cells(path: pathlib.Path) -> dict:
     return right
 
 
+_block_cache: dict = {}
+
+
+def key_blocks(path: pathlib.Path) -> dict:
+    """A 2020-2023 key as {(date, shift): rows of cells}, one page a shift.
+    Early 2021 keys repeat every shift per medium: only English pages are read."""
+    if path in _block_cache:
+        return _block_cache[path]
+    out: dict = {}
+    for page in fitz.open(path):
+        text = " ".join(page.get_text().split())
+        dates = set(re.findall(r"Exam Date ?: ?(\d\d)[.-](\d\d)[.-](\d{4})", text))
+        shifts = set(re.findall(r"Shift ?: ?(First|Second|1|2)\b", text))
+        medium = re.search(r"Medium ?: ?(\w+)", text)
+        if medium and medium.group(1) != "English":
+            continue
+        if len(dates) != 1 or len(shifts) != 1:
+            raise PaperError(f"{path.name}: a page is not exactly one shift")
+        d, m, y = dates.pop()
+        block = out.setdefault((f"{y}-{m}-{d}", 1 if shifts.pop() in ("First", "1") else 2), [])
+        lines: list = []
+        for w in sorted(page.get_text("words"), key=lambda w: ((w[1] + w[3]) / 2, w[0])):
+            yc = (w[1] + w[3]) / 2
+            if lines and abs(lines[-1][0] - yc) < 3:
+                lines[-1][1].append(w)
+            else:
+                lines.append([yc, [w]])
+        for _, ws in lines:
+            cells: list = []
+            for w in sorted(ws, key=lambda w: w[0]):
+                if cells and (w[4].upper() == "OR" or cells[-1].upper().endswith((" OR", ",")) or w[4].startswith(",")):
+                    cells[-1] += " " + w[4]
+                else:
+                    cells.append(w[4])
+            block.append(cells)
+    _block_cache[path] = out
+    return out
+
+
+def resolve(rows: list, ids: set, short: bool) -> dict:
+    """{question id: answer} for one paper. A cell is a question id only if the
+    paper has that id; everything up to the next one is its answer, so a wrapped
+    "x, y" reads as two answers and never shifts its neighbours. 2022's short ids
+    can equal a numerical answer (1750), so there only strict pairs count."""
+    out: dict = {}
+    for cells in rows:
+        if short:
+            if len(cells) % 2 or not all(re.fullmatch(r"\d{3,}", c) for c in cells[::2]):
+                continue
+            pairs = list(zip(cells[::2], cells[1::2]))
+        else:
+            at = [i for i, c in enumerate(cells) if c in ids]
+            pairs = [(cells[i], " ".join(cells[i + 1:j])) for i, j in zip(at, at[1:] + [len(cells)])]
+        for qid, ans in pairs:
+            if out.setdefault(qid, ans) != ans:
+                out[qid] = "CONFLICT"  # reads as dropped: never guess
+    return out
+
+
 def read_answer(raw: str | None, kind: str, option_ids: list) -> tuple:
     """(answer, problem). answer is {"option": i} / {"value": x} / None."""
     if raw is None:
         return None, "not in key"
     s = raw.strip()
+    if option_ids == list("ABCD"):  # 2022: the key names the option by its letter or place
+        if s.upper() in option_ids:
+            return {"option": option_ids.index(s.upper())}, None
+        if re.fullmatch(r"[1-4]", s):
+            return {"option": int(s) - 1}, None
     if re.search(r"[A-Za-z]", s.replace("OR", "").replace("or", "")) or not s:
         return None, "dropped"
     if "," in s or re.search(r"\bOR\b", s, re.I) or len(s.split()) > 1:
@@ -174,18 +247,22 @@ def parse_master(doc) -> tuple:
     want_count_for = None
     for kind, val, _ in stream(doc):
         if kind == "T":
-            m = re.search(r"\b(Mathematics|Physics|Chemistry) Section ([AB])\b", val)
+            m = re.search(r"\b(Mathematics|Physics|Chemistry) Section (II|I|A|B)\b", val)
             if m:
-                subject, section = SUBJECT[m.group(1)], m.group(2)
+                subject, section = SUBJECT[m.group(1)], {"I": "A", "II": "B"}.get(m.group(2), m.group(2))
                 want_count_for = (subject, section)
+            m = re.search(r"\b(Mathematics|Physics|Chemistry) Section Id :", val)
+            if m:  # 2020: one section a subject, MCQs then numericals
+                subject, section = SUBJECT[m.group(1)], None
             m = re.search(r"Number of Questions : (\d+)", val)
-            if m and want_count_for:
+            if m and want_count_for and int(m.group(1)) <= 30:  # 75 or 90 is the whole paper's count
                 expected[want_count_for] = int(m.group(1))
                 want_count_for = None
             m = re.search(r"Question Number : (\d+) Question Id : (\d+) Question Type : (\w+)", val)
             if m:
                 q = new_q(subject, section, int(m.group(1)))
                 q["ntaId"], q["kind"] = m.group(2), {"MCQ": "mcq", "SA": "numerical"}.get(m.group(3), m.group(3))
+                q["section"] = section or ("A" if q["kind"] == "mcq" else "B")
                 qs.append(q)
                 mode = "stem"
                 continue
@@ -264,6 +341,62 @@ def parse_sheet(doc) -> tuple:
     return qs, {}
 
 
+def parse_items(doc) -> tuple:
+    """Layout C, 2022. One image for the question and one per option, each beside its label."""
+    qs = []
+    q, slot, label, number = None, None, None, 0
+    subject = section = None
+    for kind, val, bbox in stream(doc):
+        if kind == "T":
+            m = re.search(r"Topic(?: Name)? ?: ?(Mathematics|Physics|Chemistry) ?- ?Section ?-? ?([AB])", val)
+            if m:
+                subject, section = SUBJECT[m.group(1)], m.group(2)
+                q = None
+            m = re.search(r"(?:ItemCode|Question ID) ?: ?(\d+)", val)
+            if m:
+                number += 1
+                q = new_q(subject, section, number)
+                q["ntaId"], q["kind"] = m.group(1), "mcq" if section == "A" else "numerical"
+                q["opts"] = [[], [], [], []] if section == "A" else []
+                q["optIds"] = list("ABCD") if section == "A" else []
+                qs.append(q)
+                slot = None
+            m = re.search(r"Question Type ?: ?(\w+)", val)
+            if m and q and (m.group(1) == "MCQ") != (q["kind"] == "mcq"):
+                q["kind"] = f"{m.group(1)} in section {section}"
+            if val.endswith("Question:"):
+                slot, label = "stem", bbox
+            m = re.fullmatch(r"([A-D]) ?:?", val)
+            if m:
+                slot, label = "ABCD".index(m.group(1)), bbox
+        elif q is not None and slot is not None:
+            if slot == "stem":
+                q["stem"].append(val)
+            elif q["kind"] == "mcq":
+                # The picture must sit on its own label's line, or the letters can't be trusted.
+                mid = (label[1] + label[3]) / 2
+                if not bbox[1] - 14 <= mid <= bbox[3] + 14:
+                    q["kind"] = "option image off its label"
+                q["opts"][slot].append(val)
+    return qs, {}
+
+
+def match_block(entry: dict, ids: list, short: bool) -> tuple:
+    """The key page this paper's ids are on: (date, shift, answers)."""
+    best = (0, None, None)
+    for name in entry["keys"]:
+        for where, block in key_blocks(PAPERS / name).items():
+            if short and where != (entry["date"], entry["shift"]):
+                continue
+            block = resolve(block, set(ids), short)
+            n = sum(1 for i in ids if i in block)
+            if n > best[0]:
+                best = (n, where, block)
+    if best[0] < len(ids) - 2:
+        raise PaperError(f"no key page has this paper's ids (best {best[0]}/{len(ids)})")
+    return best[1][0], best[1][1], best[2]
+
+
 def build(entry: dict) -> dict:
     pid = entry["id"]
     doc = fitz.open(PAPERS / entry["paper"])
@@ -274,6 +407,9 @@ def build(entry: dict) -> dict:
     elif re.search(r"\bQ\.1\b", head) and "Question ID" in head:
         qs, expected = parse_sheet(doc)
         layout = "sheet"
+    elif re.search(r"ItemCode ?:|Item No ?: ?1\b", head):
+        qs, expected = parse_items(doc)
+        layout = "items"
     else:
         raise PaperError("not an NTA CBT export")
     # Bilingual papers print every question twice, English first and then Hindi,
@@ -285,12 +421,29 @@ def build(entry: dict) -> dict:
         seen_ids.add(q["ntaId"])
         unique.append(q)
     qs = unique
+    if entry["year"] == 2020:  # one export lost its first heading; Physics is always 1-25
+        for q in qs:
+            if q["subject"] is None and q["number"] <= 25:
+                q["subject"] = "Physics"
     if expected:
         expected = {k: v for k, v in expected.items()}
 
     # The paper's own header says which shift it is; a mirror's file name can be wrong.
-    m = re.search(r"Question Paper Name : B ?Tech (\d+)(?:st|nd|rd|th)? (\w{3})\w* (\d{4}) Shift (\d)", head)
-    if m:
+    block = None
+    if entry["year"] <= 2023:
+        if layout == "items":
+            h = re.search(r"(?:Test|Exam) Date ?:? ?(\d\d)-(\d\d)-(\d{4})", head)
+            if h and f"{h.group(3)}-{h.group(2)}-{h.group(1)}" != entry["date"]:
+                raise PaperError(f"the paper says {h.group(0)}")
+        date, sh, block = match_block(entry, [q["ntaId"] for q in qs if q["ntaId"]], layout == "items")
+        actual = f"{date[:4]}-{date[5:7]}{date[8:]}-S{sh}"
+        if actual != pid:
+            entry = {**entry, "id": actual, "date": date, "shift": sh, "relabelled": pid}
+            pid = actual
+    m = None if block else re.search(r"Question Paper Name : B ?Tech (\d+)(?:st|nd|rd|th)? (\w{3})\w* (\d{4}) Shift (\d)", head)
+    if block:
+        actual = pid
+    elif m:
         actual = f"{m.group(3)}-{MONTHS.index(m.group(2)[:3].title()) + 1:02d}{int(m.group(1)):02d}-S{m.group(4)}"
     else:
         m = re.search(r"Test Date (\d{2})/(\d{2})/(\d{4}) Test Time (\d+):\d+ (AM|PM)", head)
@@ -311,7 +464,7 @@ def build(entry: dict) -> dict:
             per_subject[q["subject"]][q["kind"]] += 1
         else:
             problems.append(f"Q{q['number']}: unknown type {q['kind']}")
-    nums = 10 if entry["year"] <= 2024 else 5
+    nums = 10 if 2021 <= entry["year"] <= 2024 else 5
     if expected:
         for (subj, sec), n in expected.items():
             got = sum(1 for q in qs if q["subject"] == subj and q["section"] == sec)
@@ -321,7 +474,7 @@ def build(entry: dict) -> dict:
         got = per_subject.get(subj, {"mcq": 0, "numerical": 0})
         if got != {"mcq": 20, "numerical": nums}:
             problems.append(f"{subj}: expected 20 MCQ + {nums} numerical, found {got['mcq']} + {got['numerical']}")
-    seen = set()
+    seen, broken = set(), {}
     for q in qs:
         tag = f"Q{q['number']} ({q['ntaId']})"
         if not q["ntaId"]:
@@ -330,21 +483,30 @@ def build(entry: dict) -> dict:
             problems.append(f"{tag}: id repeated")
         seen.add(q["ntaId"])
         if not q["stem"]:
-            problems.append(f"{tag}: no question image")
+            broken[q["ntaId"]] = "no question image"
         if q["kind"] == "mcq":
             if len(q["opts"]) != 4 or any(not o for o in q["opts"]):
-                problems.append(f"{tag}: options are not four images")
+                broken[q["ntaId"]] = "options are not four images"
             if len(q["optIds"]) != 4 or not all(q["optIds"]):
-                problems.append(f"{tag}: options are not four ids")
+                broken[q["ntaId"]] = "options are not four ids"
+    # One or two questions the PDF itself damaged are left out; more means the paper was misread.
+    if len(broken) > 2:
+        problems += [f"{k}: {v}" for k, v in broken.items()]
     if problems:
         raise PaperError("; ".join(problems[:6]) + (f" (+{len(problems) - 6} more)" if len(problems) > 6 else ""))
 
-    keys = key_cells(PAPERS / entry["key"])
+    qs = [q for q in qs if q["ntaId"] not in broken]
+    keys = block if block is not None else key_cells(PAPERS / entry["key"])
+    if layout == "items":
+        prefix = f"{entry['date'][2:].replace('-', '')}{entry['shift']}"
+        keys = {prefix + k: v for k, v in keys.items()}
+        for q in qs:
+            q["ntaId"] = prefix + q["ntaId"]
     out_dir = OUT / pid
     out_dir.mkdir(parents=True, exist_ok=True)
     y, mo, d = (int(x) for x in entry["date"].split("-"))
     label = f"{d} {MONTHS[mo - 1]} {y} · Shift {entry['shift']}"
-    questions, unanswered, mismatched = [], {}, []
+    questions, unanswered, mismatched = [], ({"left out, damaged in the PDF": len(broken)} if broken else {}), []
     for q in qs:
         answer, why = read_answer(keys.get(q["ntaId"]), q["kind"], q["optIds"])
         if why:

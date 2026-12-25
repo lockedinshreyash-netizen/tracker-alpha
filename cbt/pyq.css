@@ -175,9 +175,12 @@
 .pq-dots span { display: inline-flex; align-items: center; gap: 7px; color: var(--body); font: 500 13px/1 var(--font-ui); }
 .pq-dots span i { width: 8px; height: 8px; border-radius: 99px; }
 
-.pq-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.pq-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.pq-tiles-3 { grid-template-columns: repeat(3, 1fr); }
+.pq-credit-end { margin-top: 0; }
+@media (max-width: 1000px) { .pq-tiles:not(.pq-tiles-3) { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 640px) {
-  .pq-tiles { grid-template-columns: 1fr; gap: 8px; }
+  .pq-tiles, .pq-tiles:not(.pq-tiles-3) { grid-template-columns: 1fr; gap: 8px; }
   .pq-tile { grid-template-columns: auto 1fr; column-gap: 14px; align-items: center; padding: 14px 16px; }
   .pq-tile svg { grid-row: span 2; margin: 0; }
 }

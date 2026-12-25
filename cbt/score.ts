@@ -6,8 +6,9 @@
    exists; they receive ordinary rows. */
 
 import { ErrorEntry, ErrorReason, MockChapter, MockMistake, MockResult, MockScope, MockTest, MockVerdict } from '../types';
-import { chapterKey, suggestName } from '../mocks/model';
-import { BankQuestion, CbtPaper, CbtSubject, PaperScore, Resp, RespStatus, SubjectScore } from './types';
+import { chapterKey, OPTION_LETTERS, suggestName } from '../mocks/model';
+import { BankQuestion, CbtPaper, CbtSubject, Marking, PaperScore, QAnswer, Resp, RespStatus, SubjectScore, markingOf } from './types';
+import { STYLES } from './styles';
 
 export const EMPTY_RESP: Resp = { a: null, s: 'nv', t: 0, v: 0 };
 
@@ -21,25 +22,51 @@ export const numericMatches = (typed: string | number, value: number): boolean =
   return Number.isFinite(n) && Math.abs(n - value) < 0.01 + 1e-9;
 };
 
-export type Outcome = 'right' | 'wrong' | 'skipped';
+/** `partial`: a multi-correct with some of the right options and no wrong one. */
+export type Outcome = 'right' | 'partial' | 'wrong' | 'skipped';
 
 export const outcomeOf = (q: BankQuestion, r: Resp | undefined): Outcome => {
   if (!counts(r) || !q.answer) return 'skipped';
+  if ('options' in q.answer) {
+    const right = q.answer.options, picked = Array.isArray(r!.a) ? r!.a : [];
+    if (!picked.length) return 'skipped';
+    return picked.some(i => !right.includes(i)) ? 'wrong' : picked.length === right.length ? 'right' : 'partial';
+  }
   if ('option' in q.answer) return r!.a === q.answer.option ? 'right' : 'wrong';
   return numericMatches(r!.a as string | number, q.answer.value) ? 'right' : 'wrong';
 };
 
+/** What an outcome is worth. Partial follows JEE Advanced: a mark for each right option picked, if the section allows it. */
+export const marksFor = (o: Outcome, r: Resp | undefined, m: Marking): number =>
+  o === 'right' ? m.right
+    : o === 'wrong' ? m.wrong
+      : o === 'partial' ? (m.partial && Array.isArray(r?.a) ? r.a.length : m.wrong) : 0;
+
+/** "B", "A, C", "12.5"; "—" for nothing. */
+export const answerText = (a: Resp['a'] | QAnswer): string => {
+  if (a === null) return '—';
+  if (typeof a === 'number') return OPTION_LETTERS[a];
+  if (typeof a === 'string') return a;
+  if (Array.isArray(a)) return a.map(i => OPTION_LETTERS[i]).join(', ');
+  return 'option' in a ? OPTION_LETTERS[a.option] : 'options' in a ? answerText(a.options) : String(a.value);
+};
+
+export const isRightOption = (a: QAnswer | null | undefined, i: number): boolean =>
+  !!a && ('option' in a ? a.option === i : 'options' in a && a.options.includes(i));
+
 export const scorePaper = (paper: Pick<CbtPaper, 'blueprint' | 'responses'>, byId: Map<string, BankQuestion>): PaperScore => {
-  const { right, wrong } = paper.blueprint.marking;
   const subjects = new Map<CbtSubject, SubjectScore>();
   paper.blueprint.sections.forEach(sec => {
     const s = subjects.get(sec.subject) ?? { subject: sec.subject, marks: 0, max: 0, correct: 0, incorrect: 0, unattempted: 0 };
+    const m = markingOf(paper.blueprint, sec);
     sec.ids.forEach(id => {
       const q = byId.get(id);
-      s.max += right;
+      s.max += m.right;
       const o = q ? outcomeOf(q, paper.responses[id]) : 'skipped';
-      if (o === 'right') { s.correct += 1; s.marks += right; }
-      else if (o === 'wrong') { s.incorrect += 1; s.marks += wrong; }
+      s.marks += marksFor(o, paper.responses[id], m);
+      if (o === 'right') s.correct += 1;
+      else if (o === 'wrong') s.incorrect += 1;
+      else if (o === 'partial') s.partial = (s.partial ?? 0) + 1;
       else s.unattempted += 1;
     });
     subjects.set(sec.subject, s);
@@ -85,7 +112,7 @@ export const chapterLines = (paper: Pick<CbtPaper, 'questionIds' | 'responses'>,
     const line = m.get(key) ?? { ref, key, right: 0, wrong: 0, skipped: 0, unseen: 0, verdict: null };
     const r = paper.responses[id];
     const o = outcomeOf(q, r);
-    if (o === 'right') line.right += 1; else if (o === 'wrong') line.wrong += 1; else line.skipped += 1;
+    if (o === 'right') line.right += 1; else if (o === 'wrong' || o === 'partial') line.wrong += 1; else line.skipped += 1;
     if (o === 'skipped' && (!r || r.s === 'nv')) line.unseen += 1;
     m.set(key, line);
   });
@@ -111,7 +138,7 @@ export const MISTAKE_OF: Record<ErrorReason, MockMistake> = {
   unstudied: 'unstudied',
 };
 
-const SCOPE_OF = { full: 'full', subject: 'part', chapters: 'chapter', shift: 'full' } as const satisfies Record<CbtPaper['kind'], MockScope>;
+const SCOPE_OF = { full: 'full', subject: 'part', chapters: 'chapter', shift: 'full', style: 'full', custom: 'part' } as const satisfies Record<CbtPaper['kind'], MockScope>;
 
 export const CBT_SERIES = 'Alpha CBT';
 
@@ -126,12 +153,16 @@ export const buildMock = (args: {
   existingId?: string;
 }): MockTest => {
   const { paper, score, verdicts, reasons, lines, tests, date } = args;
-  const scope: MockScope = SCOPE_OF[paper.kind];
+  const scope: MockScope = paper.blueprint.spec.kind === 'custom' && paper.blueprint.spec.chapters.length ? 'chapter' : SCOPE_OF[paper.kind];
+  // Another exam's pattern keeps its own trend line: a BITSAT-style score says nothing about JEE Main's.
+  const { spec } = paper.blueprint;
+  const own = spec.kind === 'custom' ? { exam: 'other' as const, paperName: 'Custom test', maxMarks: score.max } : spec.kind === 'style' ? { exam: 'other' as const, paperName: STYLES[spec.style].name, maxMarks: score.max } : { exam: 'mains' as const };
   const mistakes: Partial<Record<MockMistake, number>> = {};
   Object.values(reasons).forEach(r => { const k = MISTAKE_OF[r]; mistakes[k] = (mistakes[k] ?? 0) + 1; });
   const result: MockResult = {
     scores: score.subjects.map(s => ({
-      subject: s.subject, marks: s.marks, max: s.max, correct: s.correct, incorrect: s.incorrect, unattempted: s.unattempted,
+      subject: s.subject, marks: s.marks, max: s.max, correct: s.correct, // Mocks counts questions that lost marks, and a partial one did.
+      incorrect: s.incorrect + (s.partial ?? 0), unattempted: s.unattempted,
     })),
   };
   if (Object.keys(mistakes).length) result.mistakes = mistakes;
@@ -139,9 +170,9 @@ export const buildMock = (args: {
   const existing = args.existingId ? tests.find(t => t.id === args.existingId) : undefined;
   return {
     id: existing?.id ?? args.existingId ?? `cbt-${paper.id}`.slice(0, 64),
-    name: existing?.name ?? suggestName(tests, { exam: 'mains' }, scope),
+    name: existing?.name ?? suggestName(tests, own, scope),
     date,
-    exam: 'mains',
+    ...own,
     scope,
     series: CBT_SERIES,
     // A full paper stores no chapter list; anything narrower lists what was in it.
@@ -167,7 +198,8 @@ export const buildErrors = (args: {
 }): ErrorEntry[] => {
   const { picks, existing, mockId, now, newId } = args;
   return picks.flatMap(({ q, reason }) => {
-    if (!q.chapter || !q.classId || !q.answer) return [];
+    // The notebook holds one right option, so a multi-correct can't go in it.
+    if (!q.chapter || !q.classId || !q.answer || 'options' in q.answer) return [];
     const prior = existing.find(e => e.qbankId === q.id);
     if (prior) {
       return [{

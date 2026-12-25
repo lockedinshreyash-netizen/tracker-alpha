@@ -18,13 +18,14 @@ import { pushToast } from '../notify/toastBus';
 import { isCleared, OPTION_LETTERS } from '../mocks/model';
 import { leaks, takenMocks, topLeaks } from '../mocks/insights';
 import { Card, Eyebrow, Segmented, btn, subjectDot, tokens } from '../mocks/ui';
-import { BankQuestion, BankSource, CbtPaper, CbtSubject, PaperBank, PaperMode, PaperSpec, QAnswer, Resp, modeOf } from './types';
+import { BankQuestion, BankSource, CbtPaper, CbtSubject, PaperBank, PaperMode, PaperSpec, QAnswer, Resp, StyleId, modeOf } from './types';
 import {
   createPaper, createPyqPaper, deletePaper, deleteSource, fetchPaperAnswers, fetchPaperQuestions, fetchPapers,
-  fetchPyqIndex, fetchQuestions, fetchSources, lastSeenFrom, savePaperProgress, updateQuestion, withAnswers,
+  fetchPyqIndex, fetchQuestions, fetchSources, lastSeenFrom, savePaperProgress, updateQuestion, withAnswers, revealAnswer,
 } from './api';
 import { generatePaper, JEE_MAIN, newSeed, paperTitle } from './generate';
 import { scorePaper } from './score';
+import { STYLE_IDS, styleReady } from './styles';
 import { importBundle, parseBundle, ParsedBundle } from './bundle';
 import GenerateSheet from './GenerateSheet';
 import CbtExam, { clearRun } from './CbtExam';
@@ -160,7 +161,7 @@ const BankView: React.FC<Props> = ({ userId, bank = 'private', tests, errors, pr
   const [importing, setImporting] = useState<{ done: number; total: number } | null>(null);
   const [showCoverage, setShowCoverage] = useState(false);
   // The shared bank's home: which builder tile was tapped, which shift is being built, the cover.
-  const [genKind, setGenKind] = useState<PaperSpec['kind'] | undefined>(undefined);
+  const [preset, setPreset] = useState<{ kind?: Exclude<PaperSpec['kind'], 'style' | 'custom'>; mode?: PaperMode; paper?: string; style?: StyleId; custom?: boolean }>({});
   const [buildingFor, setBuildingFor] = useState<string | null>(null);
   const [coverSeen, setCoverSeen] = useState(() => { try { return localStorage.getItem(COVER_KEY) === '1'; } catch { return false; } });
   const fileRef = useRef<HTMLInputElement>(null);
@@ -238,6 +239,8 @@ const BankView: React.FC<Props> = ({ userId, bank = 'private', tests, errors, pr
   const mockIds = useMemo(() => new Set(tests.map(x => x.id)), [tests]);
   const cards = useMemo(() => (pyq ? shiftCards(questions, papers) : []), [pyq, questions, papers]);
 
+  const styles = useMemo(() => (pyq ? STYLE_IDS.filter(id => styleReady(questions, id)) : []), [pyq, questions]);
+
   const inProgress = papers.filter(p => !p.submittedAt);
   const isSaved = (p: CbtPaper) => !!p.mockId && (p.mockId === PRACTICE_SAVED || mockIds.has(p.mockId));
   const unsaved = papers.filter(p => p.submittedAt && !isSaved(p));
@@ -292,6 +295,17 @@ const BankView: React.FC<Props> = ({ userId, bank = 'private', tests, errors, pr
     seeCover();
     setBuildingFor(mode === 'practice' ? `${card.paper}:practice` : card.paper);
     startPaper(spec, seed, generated).finally(() => setBuildingFor(null));
+  };
+
+  /** The questions that ran out of time, as an untimed practice paper in their first order. */
+  const retry = (from: CbtPaper) => (ids: string[]) => {
+    const want = new Set(ids);
+    const sections = from.blueprint.sections
+      .map(s => { const kept = s.ids.filter(id => want.has(id)); return { ...s, ids: kept, want: kept.length }; })
+      .filter(s => s.ids.length);
+    const { capSecs: _cap, ...rest } = from.blueprint;
+    const spec: PaperSpec = { kind: 'chapters', chapters: [], count: ids.length, retry: true };
+    startPaper(spec, newSeed(), { questionIds: sections.flatMap(s => s.ids), blueprint: { ...rest, mode: 'practice', spec, sections, notes: [] } });
   };
 
   const patchPaper = (id: string, p: Partial<CbtPaper>) => {
@@ -398,7 +412,7 @@ const BankView: React.FC<Props> = ({ userId, bank = 'private', tests, errors, pr
 
   /* ── Render ── */
   if (loading && pyq) {
-    return <PyqHome dark={dark} loading questions={0} shifts={[]} next={null} resume={null} history={[]} reviewDue={new Set()} busy={null} now={0} onShift={() => {}} onOpen={() => {}} onBuild={() => {}} />;
+    return <PyqHome dark={dark} loading questions={0} shifts={[]} next={null} resume={null} history={[]} reviewDue={new Set()} busy={null} now={0} onShift={() => {}} onOpen={() => {}} onBuild={() => {}} onCap={() => {}} />;
   }
   if (loading) {
     return <Card dark={dark} className="p-10 text-center"><p className={`text-[13px] font-ui ${t.muted}`}>Opening your question bank…</p></Card>;
@@ -425,9 +439,13 @@ const BankView: React.FC<Props> = ({ userId, bank = 'private', tests, errors, pr
             dark={dark}
             busy={building}
             pyq={pyq}
-            kind={pyq ? genKind : undefined}
+            kind={preset.kind}
+            mode={preset.mode}
+            paper={preset.paper}
+            style={preset.style}
+            custom={preset.custom}
             onStart={startPaper}
-            onClose={() => { setGenerating(false); setGenKind(undefined); }}
+            onClose={() => { setGenerating(false); setPreset({}); }}
           />
         )}
 
@@ -439,6 +457,7 @@ const BankView: React.FC<Props> = ({ userId, bank = 'private', tests, errors, pr
             dark={dark}
             onProgress={onProgress}
             onSubmit={(responses, startedAt, usedMs) => onSubmit(active.paper, responses, startedAt, usedMs)}
+            onReveal={pyq ? id => revealAnswer(active.paper.id, id) : undefined}
             onLeave={() => { setActive(null); fetchPapers(bank).then(setPapers).catch(() => { /* the list refreshes next visit */ }); }}
           />
         )}
@@ -453,6 +472,7 @@ const BankView: React.FC<Props> = ({ userId, bank = 'private', tests, errors, pr
             today={today}
             onSave={isSaved(active.paper) ? undefined : onSaved(active.paper)}
             onClose={() => setActive(null)}
+            onRetry={building ? undefined : retry(active.paper)}
           />
         )}
     </>
@@ -488,7 +508,12 @@ const BankView: React.FC<Props> = ({ userId, bank = 'private', tests, errors, pr
             now={Date.now()}
             onShift={startShift}
             onOpen={p => openPaper(p, p.submittedAt ? 'review' : 'exam')}
-            onBuild={k => { setGenKind(k); setGenerating(true); }}
+            onBuild={k => { setPreset(k === 'practice' ? { mode: 'practice' } : { kind: k }); setGenerating(true); }}
+            index={questions}
+            styles={styles}
+            onCustom={styles.includes('advanced') ? () => { setPreset({ custom: true }); setGenerating(true); } : undefined}
+            onStyle={style => { setPreset({ style, mode: 'mock' }); setGenerating(true); }}
+            onCap={card => { setPreset({ kind: 'shift', paper: card.paper }); setGenerating(true); }}
           />
         )}
         {overlays}

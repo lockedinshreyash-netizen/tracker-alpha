@@ -25,6 +25,7 @@
     "android:build": "node scripts/android.mjs build",
     "android:fingerprint": "node scripts/android.mjs fingerprint",
     "test:mocks": "node scripts/test-decks.mjs mocks",
+    "test:cbt": "node scripts/test-decks.mjs cbt",
     "test:books": "node scripts/test-decks.mjs books",
     "test:campus": "node scripts/test-decks.mjs campus"
   },

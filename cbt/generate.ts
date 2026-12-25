@@ -24,13 +24,15 @@
    bucketed by subject and paper instead (`Physics|paper|2026-0402-S1`), so a
    full or subject paper spreads across shifts the way it spreads across
    chapters. Chapter papers use tagged questions only. A real shift (`shift`)
-   is that paper in NTA's own order. */
+   is that paper in NTA's own order. 2021 to 2024 papers printed 10 numericals a
+   subject and asked for 5; they are sat in today's pattern, with the first 5. */
 
 import { BankQuestion, Blueprint, ChapterRef, CbtSubject, PaperSpec, QKind, Section } from './types';
+import { MIX, MIX_EXAMS, STYLES, examOf, suits } from './styles';
 
 export const JEE_MAIN = {
   subjects: ['Physics', 'Chemistry', 'Maths'] as CbtSubject[],
-  perSubject: { mcq: 20, numerical: 5 } as Record<QKind, number>,
+  perSubject: { mcq: 20, numerical: 5 } as Record<Exclude<QKind, 'multi'>, number>,
   marking: { right: 4, wrong: -1 },
   minutesPerSubject: 60,
 };
@@ -185,26 +187,27 @@ const drawFrom = (pool: BankQuestion[], n: number, tally: Tally, sectionSize: nu
 
 /* ── One section ── */
 
-const SUBJECT_NOUN: Record<QKind, string> = { mcq: 'MCQs', numerical: 'numericals' };
+const SUBJECT_NOUN: Record<QKind, string> = { mcq: 'MCQs', multi: 'multi-corrects', numerical: 'numericals' };
 
 /** Where a question is counted when slots are shared out: its chapter, or (untagged, shared bank) its paper. */
 const bucketOf = (q: BankQuestion): string =>
-  q.chapter && q.classId ? chapterOf(q) : `${q.subject}|paper|${q.shift}`;
+  q.chapter && q.classId ? chapterOf(q) : `${q.subject}|paper|${q.shift ?? q.label ?? ''}`;
 const isPaperBucket = (key: string): boolean => key.includes('|paper|');
 
 const fillSection = (
   subject: CbtSubject, kind: QKind, want: number, candidates: BankQuestion[],
-  input: GenInput, rand: () => number, notes: string[], equalWeights: boolean,
+  input: GenInput, rand: () => number, notes: string[], equalWeights: boolean, unseenFirst = false,
 ): string[] => {
   const picked: BankQuestion[] = [];
   const perChapter = new Map<string, number>();
   const tally: Tally = { bands: { easy: 0, medium: 0, hard: 0 }, years: new Map(), total: 0 };
   // Chosen chapters are the paper, so they are not capped against each other.
-  const baseCap = equalWeights ? Infinity : kind === 'mcq' ? 3 : 1;
-  // Levels: 0 strict · 1 recent questions allowed · 2 no chapter cap.
-  for (let level = 0; level < 3 && picked.length < want; level++) {
+  const baseCap = equalWeights ? Infinity : kind === 'mcq' ? Math.max(3, Math.ceil(want / 7)) : 1;
+  let before0 = 0;
+  // Levels: −1 never met (style mocks) · 0 strict · 1 recent questions allowed · 2 no chapter cap.
+  for (let level = unseenFirst ? -1 : 0; level < 3 && picked.length < want; level++) {
     const taken = new Set(picked.map(q => q.id));
-    const eligible = candidates.filter(q => !taken.has(q.id) && (level >= 1 || !isRecent(q, input)));
+    const eligible = candidates.filter(q => !taken.has(q.id) && (level >= 1 || !isRecent(q, input)) && (level >= 0 || !input.lastSeen.has(q.id)));
     if (!eligible.length) continue;
     const byChapter = new Map<string, BankQuestion[]>();
     eligible.forEach(q => {
@@ -242,13 +245,15 @@ const fillSection = (
       perChapter.set(key, (perChapter.get(key) ?? 0) + got.length);
     });
     const added = picked.length - before;
-    if (level === 1 && added > 0) {
+    if (unseenFirst && level >= 0) before0 += picked.slice(before).filter(q => input.lastSeen.has(q.id)).length;
+    if (level === 1 && added > 0 && !unseenFirst) {
       notes.push(`${added} ${subject} ${SUBJECT_NOUN[kind]} were seen in the last ${RECENT_DAYS} days — not enough fresh ones.`);
     }
     if (level === 2 && added > 0) {
       notes.push(`${subject} ${SUBJECT_NOUN[kind]} lean on a few chapters — the bank is thin elsewhere.`);
     }
   }
+  if (before0) notes.push(`${before0} of the ${subject} ${SUBJECT_NOUN[kind]} you’ve met before. You’ve used up the new ones.`);
   if (picked.length < want) {
     notes.push(`Only ${picked.length} of ${want} ${subject} ${SUBJECT_NOUN[kind]} in ${input.pyq ? 'the' : 'your'} bank. The paper is shorter.`);
   }
@@ -257,13 +262,30 @@ const fillSection = (
 
 /* ── The paper ── */
 
+/** Papers from before NTA cut the syllabus in 2024. An unfiled question in one may be on a
+    topic that is gone, so it is only ever met inside its own real paper. */
+const isOldSyllabus = (q: BankQuestion): boolean => q.year !== null && q.year <= 2023;
+
+/** One shift in NTA's order, cut to 5 numericals a subject where NTA printed 10. */
+const todaysPattern = (qs: BankQuestion[]): BankQuestion[] => {
+  const nums = new Map<string, number>();
+  return [...qs].sort((a, b) => Number(a.number) - Number(b.number)).filter(q => {
+    if (q.kind !== 'numerical') return true;
+    const n = (nums.get(q.subject) ?? 0) + 1;
+    nums.set(q.subject, n);
+    return n <= JEE_MAIN.perSubject.numerical;
+  });
+};
+
 export interface Generated { blueprint: Blueprint; questionIds: string[] }
 
 export const generatePaper = (input: GenInput): Generated => {
   const rand = mulberry32(input.seed);
   const notes: string[] = [];
   const pool = input.questions.filter(q =>
-    q.status === 'ready' && (input.pyq || (q.chapter && q.classId && q.answer))
+    q.status === 'ready' && (input.pyq ? !(isOldSyllabus(q) && !q.chapter && examOf(q) === 'mains' && input.spec.kind !== 'shift' && input.spec.kind !== 'style') : (q.chapter && q.classId && q.answer))
+    // JEE Advanced questions stay out of JEE Main papers; a style picks its own.
+    && (input.spec.kind === 'style' ? suits(q, input.spec.style) : input.spec.kind === 'custom' || !q.exams || q.exams.includes('mains'))
     && (!input.allowedChapters || input.allowedChapters.has(chapterOf(q))),
   );
   const { spec } = input;
@@ -273,12 +295,16 @@ export const generatePaper = (input: GenInput): Generated => {
     /* NTA's paper as it was set: its questions in its order, a section per
        subject and kind in the order they first appear. A question NTA dropped
        is not in the bank, so the paper is that much shorter, and says so. */
-    const own = pool.filter(q => q.shift === spec.paper).sort((a, b) => Number(a.number) - Number(b.number));
+    const own = todaysPattern(pool.filter(q => q.shift === spec.paper));
+    const extra = pool.filter(q => q.shift === spec.paper).length > own.length;
     own.forEach(q => {
       const sec = sections.find(s => s.subject === q.subject && s.kind === q.kind);
       if (sec) { sec.ids.push(q.id); sec.want += 1; }
       else sections.push({ subject: q.subject, kind: q.kind, want: 1, ids: [q.id] });
     });
+    if (extra) notes.push('This paper had 10 numericals a subject and asked for 5. You get the first 5, which is today’s pattern.');
+    const unfiled = own.filter(q => !q.chapter && isOldSyllabus(q)).length;
+    if (unfiled) notes.push(`${unfiled} ${unfiled === 1 ? 'question has' : 'questions have'} no chapter in today’s syllabus. Some topics were dropped in 2024.`);
     const missing = JEE_MAIN.subjects.length * (JEE_MAIN.perSubject.mcq + JEE_MAIN.perSubject.numerical) - own.length;
     if (missing > 0) notes.push(`${missing} ${missing === 1 ? 'question' : 'questions'} NTA dropped or bonused ${missing === 1 ? 'is' : 'are'} left out.`);
     const questionIds = sections.flatMap(s => s.ids);
@@ -288,11 +314,75 @@ export const generatePaper = (input: GenInput): Generated => {
     };
   }
 
+  if (spec.kind === 'style') {
+    const plan = STYLES[spec.style];
+    plan.sections.forEach(({ subject, kind, want, marking, class11 }) => {
+      const here = pool.filter(q => q.subject === subject && q.kind === kind);
+      const draw = (n: number, from: BankQuestion[]) => fillSection(subject, kind, n, from, input, rand, notes, false, true);
+      const ids = class11 === undefined ? draw(want, here)
+        : shuffle([...draw(want - class11, here.filter(q => q.classId === 12)), ...draw(class11, here.filter(q => q.classId === 11))], rand);
+      sections.push({ subject, kind, want, ids, marking });
+    });
+    return {
+      blueprint: {
+        exam: 'mains', spec, durationMins: plan.minutes, marking: plan.sections[0].marking, sections, notes,
+        ...(plan.parts ? { parts: plan.parts } : {}),
+      },
+      questionIds: sections.flatMap(s => s.ids),
+    };
+  }
+
+  if (spec.kind === 'custom') {
+    /* Each exam's count is shared between the subjects, then between that
+       exam's question types, both by what the bank holds: a type that runs
+       short hands its slots to the others, and only a real shortage is said. */
+    const chosen = new Set(spec.chapters.map(refKey));
+    const byChapter = chosen.size > 0;
+    const subjects = JEE_MAIN.subjects.filter(s => (byChapter ? spec.chapters.some(c => c.subject === s) : spec.subjects.includes(s)));
+    let mins = 0;
+    MIX_EXAMS.forEach(from => {
+      const count = spec.mix[from];
+      if (!count) return;
+      const here = pool.filter(q => examOf(q) === from && (!byChapter || chosen.has(chapterOf(q))));
+      const have = (s: CbtSubject, k?: QKind) => here.filter(q => q.subject === s && (!k || q.kind === k)).length;
+      const split = allocate(count, subjects.map(s => ({
+        key: s, weight: byChapter ? spec.chapters.filter(c => c.subject === s).length : 1, available: have(s), cap: count,
+      })));
+      let got = 0;
+      subjects.forEach(subject => {
+        const n = split.get(subject) ?? 0;
+        const types = allocate(n, MIX[from].types.map(x => ({ key: x.kind, weight: x.share, available: have(subject, x.kind), cap: n })));
+        MIX[from].types.forEach(({ kind, marking }) => {
+          const want = types.get(kind) ?? 0;
+          if (!want) return;
+          const ids = fillSection(subject, kind, want, here.filter(q => q.subject === subject && q.kind === kind), input, rand, notes, byChapter, true);
+          got += ids.length;
+          sections.push({ subject, kind, want, ids, marking, from });
+        });
+      });
+      if (got < count) notes.push(`Only ${got} of ${count} ${MIX[from].name} questions on ${byChapter ? 'these chapters' : 'these subjects'}. The test is shorter.`);
+      mins += got * MIX[from].minsEach;
+    });
+    if (sections.some(s => s.from === 'advanced') && !byChapter) notes.push('A few older JEE Advanced questions may be on topics that have left the syllabus.');
+    // Subject by subject, one-corrects first, so the sections stay in letter order.
+    const order: QKind[] = ['mcq', 'multi', 'numerical'];
+    sections.sort((a, b) => subjects.indexOf(a.subject) - subjects.indexOf(b.subject) || order.indexOf(a.kind) - order.indexOf(b.kind));
+    return {
+      blueprint: { exam: 'mains', spec, durationMins: Math.max(5, Math.round(mins)), marking: JEE_MAIN.marking, sections, notes: Array.from(new Set(notes)) },
+      questionIds: sections.flatMap(s => s.ids),
+    };
+  }
+
   if (spec.kind === 'full' || spec.kind === 'subject') {
     const subjects = spec.kind === 'full' ? JEE_MAIN.subjects : [spec.subject];
+    // A chosen count is shared equally between the subjects, four MCQs to a numerical like the real paper.
+    const { count } = spec;
+    const split = count ? allocate(count, subjects.map(s => ({ key: s, weight: 1, available: count, cap: count }))) : null;
     subjects.forEach(subject => {
-      (['mcq', 'numerical'] as QKind[]).forEach(kind => {
-        const want = JEE_MAIN.perSubject[kind];
+      (['mcq', 'numerical'] as const).forEach(kind => {
+        const n = split?.get(subject) ?? 0;
+        const want = !split ? JEE_MAIN.perSubject[kind] : kind === 'numerical' ? Math.round(n / 5) : n - Math.round(n / 5);
+        if (!want) return;
         const ids = fillSection(subject, kind, want, pool.filter(q => q.subject === subject && q.kind === kind), input, rand, notes, false);
         sections.push({ subject, kind, want, ids });
       });
@@ -321,7 +411,9 @@ export const generatePaper = (input: GenInput): Generated => {
   }
 
   const questionIds = sections.flatMap(s => s.ids);
-  const durationMins = spec.kind === 'full'
+  const durationMins = spec.kind !== 'chapters' && spec.count
+    ? Math.max(10, Math.round(questionIds.length * 2.4))
+    : spec.kind === 'full'
     ? JEE_MAIN.minutesPerSubject * JEE_MAIN.subjects.length
     : spec.kind === 'subject'
       ? JEE_MAIN.minutesPerSubject
@@ -346,28 +438,39 @@ export const shiftLabel = (paper: string): string => {
   return `${Number(m[3])} ${MONTHS[Number(m[2]) - 1] ?? m[2]} ${m[1]} · Shift ${m[4]}`;
 };
 
-export interface RealShift { paper: string; label: string; year: number; count: number }
+export interface RealShift {
+  paper: string;
+  label: string;
+  year: number;
+  count: number;
+  /** False when 5 of its 10 numericals a subject were left out to fit today's pattern. */
+  asSet: boolean;
+}
 
-/** The NTA papers that can be sat as set: 20 MCQs and 5 numericals a subject
-    (2025 on), allowing for a couple NTA dropped. 2024's papers had 10
-    numericals with 5 to attempt, so they only feed mixed papers. Newest first. */
+/** The NTA papers that can be sat: 20 MCQs and 5 numericals a subject, allowing
+    for a couple NTA dropped. 2021 to 2024 printed 10 numericals with 5 to
+    attempt, and are cut to the first 5 (`todaysPattern`). Newest first. */
 export const realShifts = (questions: BankQuestion[]): RealShift[] => {
   const m = new Map<string, BankQuestion[]>();
   questions.forEach(q => { if (q.shift) m.set(q.shift, [...(m.get(q.shift) ?? []), q]); });
-  return Array.from(m.entries()).flatMap(([paper, qs]) => {
+  return Array.from(m.entries()).flatMap(([paper, all]) => {
+    const qs = todaysPattern(all);
     const fits = JEE_MAIN.subjects.every(s => {
       const mcq = qs.filter(q => q.subject === s && q.kind === 'mcq').length;
       const num = qs.filter(q => q.subject === s && q.kind === 'numerical').length;
       return mcq >= JEE_MAIN.perSubject.mcq - 2 && mcq <= JEE_MAIN.perSubject.mcq
         && num >= JEE_MAIN.perSubject.numerical - 1 && num <= JEE_MAIN.perSubject.numerical;
     });
-    return fits ? [{ paper, label: shiftLabel(paper), year: Number(paper.slice(0, 4)), count: qs.length }] : [];
+    return fits ? [{ paper, label: shiftLabel(paper), year: Number(paper.slice(0, 4)), count: qs.length, asSet: qs.length === all.length }] : [];
   }).sort((a, b) => (a.paper < b.paper ? 1 : -1));
 };
 
 /** "JEE Main · Full paper", "Physics paper", "3 chapters · 30 Qs", "2 Apr 2026 · Shift 1". */
 export const paperTitle = (spec: PaperSpec): string =>
   spec.kind === 'shift' ? `JEE Main ${shiftLabel(spec.paper)}`
-  : spec.kind === 'full' ? 'JEE Main full paper'
-    : spec.kind === 'subject' ? `${spec.subject} paper`
+  : spec.kind === 'style' ? `${STYLES[spec.style].name} mock`
+  : spec.kind === 'custom' ? `Custom test · ${spec.mix.mains + spec.mix.advanced} Qs`
+  : spec.kind === 'chapters' && spec.retry ? `Retry · ${spec.count} Qs`
+  : spec.kind === 'full' ? (spec.count ? `Full syllabus · ${spec.count} Qs` : 'JEE Main full paper')
+    : spec.kind === 'subject' ? (spec.count ? `${spec.subject} · ${spec.count} Qs` : `${spec.subject} paper`)
       : `${spec.chapters.length === 1 ? spec.chapters[0].chapter : `${spec.chapters.length} chapters`} · ${spec.count} Qs`;

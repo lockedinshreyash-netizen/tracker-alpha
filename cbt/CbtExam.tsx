@@ -9,9 +9,13 @@
    exactly as it does in the hall. Getting that habit wrong in practice is how
    marks go missing in the exam.
 
-   The clock is wall time from `startedAt`. Leaving the screen does not pause
-   it — the hall does not pause either — and a paper reopened past its end is
-   submitted on the spot.
+   The clock counts time on screen, not wall time. A paper reopened with no
+   time left is submitted on the spot.
+
+   With a time cap (`blueprint.capSecs`, cap.ts) every question also has its
+   own clock. When it runs out, the pick on screen is saved and the question
+   closes for good. A mock then opens the next one; practice stays put and
+   shows the answer (`onReveal`, which the server only answers for practice).
 
    Responses are written to localStorage on every change (a refresh or a
    crashed tab loses nothing) and handed to `onProgress` every minute, on a
@@ -19,9 +23,11 @@
    in full once, at submit. */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BankQuestion, CbtPaper, CbtSubject, Resp, RespStatus, modeOf } from './types';
-import { EMPTY_RESP, clock, statusCounts } from './score';
-import { NTA_CREDIT } from './generate';
+import { BankQuestion, CbtPaper, CbtSubject, Marking, MixExam, QAnswer, QKind, Resp, RespStatus, markingOf, modeOf } from './types';
+import { EMPTY_RESP, answerText, clock, isRightOption, outcomeOf, statusCounts } from './score';
+import Credits from './Credits';
+import { MIX, STYLES } from './styles';
+import { bank, capLabel, capLeft, capMsFor, capText, isClosed, nextOpen } from './cap';
 import Tex, { LooseFigures } from './Tex';
 import { usePreload } from './figures';
 import { Overlay, btn, subjectDot, tokens } from '../mocks/ui';
@@ -36,9 +42,18 @@ interface Props {
   onSubmit: (responses: Record<string, Resp>, startedAt: string, usedMs: number) => void;
   /** Leave without submitting. The clock stops until the paper is opened again. */
   onLeave: () => void;
+  /** The answer to one question whose time ran out, in practice. Absent: it is read off the question. */
+  onReveal?: (questionId: string) => Promise<QAnswer | null>;
 }
 
-interface Slot { id: string; subject: CbtSubject; n: number; section: 'A' | 'B' }
+interface Slot { id: string; subject: CbtSubject; n: number; section: SectionLetter; marking: Marking; from?: MixExam }
+type SectionLetter = 'A' | 'B' | 'C';
+type Pick = Resp['a'];
+
+const KIND_LABEL: Record<QKind, string> = { mcq: 'Single correct', multi: 'One or more correct', numerical: 'Numerical value' };
+/** "+4 / -1", "+1, no negatives", "+4 / -2, partial marks". */
+const marksLabel = (m: Marking) => `+${m.right}${m.wrong ? ` / ${m.wrong}` : ', no negatives'}${m.partial ? ', partial marks' : ''}`;
+const samePick = (a: Pick, b: Pick) => a === b || (Array.isArray(a) && Array.isArray(b) && a.join() === b.join())
 
 const runKey = (id: string) => `cbt_run_v1:${id}`;
 const readRun = (id: string): { responses: Record<string, Resp>; idx: number; startedAt?: string; usedMs?: number } | null => {
@@ -77,17 +92,19 @@ const Mark: React.FC<{ s: RespStatus; dark: boolean; children: React.ReactNode; 
   </span>
 );
 
-const CbtExam: React.FC<Props> = ({ paper, questions, dark, onProgress, onSubmit, onLeave }) => {
+const CbtExam: React.FC<Props> = ({ paper, questions, dark, onProgress, onSubmit, onLeave, onReveal }) => {
   const t = tokens(dark);
 
   /* ── The paper, flattened ── */
   const slots = useMemo<Slot[]>(() => {
     const out: Slot[] = [];
+    const multi = paper.blueprint.sections.some(s => s.kind === 'multi');
+    const letter: Record<QKind, SectionLetter> = { mcq: 'A', multi: 'B', numerical: multi ? 'C' : 'B' };
     const nBySubject = new Map<CbtSubject, number>();
     paper.blueprint.sections.forEach(sec => sec.ids.forEach(id => {
       const n = (nBySubject.get(sec.subject) ?? 0) + 1;
       nBySubject.set(sec.subject, n);
-      out.push({ id, subject: sec.subject, n, section: sec.kind === 'mcq' ? 'A' : 'B' });
+      out.push({ id, subject: sec.subject, n, section: letter[sec.kind], marking: markingOf(paper.blueprint, sec), from: sec.from });
     }));
     return out;
   }, [paper]);
@@ -99,11 +116,14 @@ const CbtExam: React.FC<Props> = ({ paper, questions, dark, onProgress, onSubmit
   const [startedAt, setStartedAt] = useState<string | null>(paper.startedAt ?? saved?.startedAt ?? null);
   const [responses, setResponses] = useState<Record<string, Resp>>(() => ({ ...paper.responses, ...(saved?.responses ?? {}) }));
   const [idx, setIdx] = useState(() => Math.min(saved?.idx ?? 0, Math.max(0, slots.length - 1)));
-  const draftFor = (i: number): number | string | null => (slots[i] ? responses[slots[i].id]?.a ?? null : null);
-  const [draft, setDraft] = useState<number | string | null>(() => draftFor(idx));
+  const draftFor = (i: number): Pick => (slots[i] ? responses[slots[i].id]?.a ?? null : null);
+  const [draft, setDraft] = useState<Pick>(() => draftFor(idx));
   const [now, setNow] = useState(() => Date.now());
   const practice = modeOf(paper) === 'practice';
   const durationMs = paper.blueprint.durationMins * 60_000;
+  const cap = paper.blueprint.capSecs;
+  const capById = useMemo(() => new Map(slots.map(s => [s.id, capMsFor(cap, s.subject)])), [slots, cap]);
+  const closedIn = (r: Record<string, Resp>, id: string) => isClosed(r[id], capById.get(id) ?? null);
 
   /* ── The clock: time on screen, not wall time ──
      `banked` is time already counted; `segment` is when the current stretch
@@ -133,10 +153,21 @@ const CbtExam: React.FC<Props> = ({ paper, questions, dark, onProgress, onSubmit
   const preload = usePreload(allFigures);
 
   const slot = slots[idx];
+  const capMs = slot ? capById.get(slot.id) ?? null : null;
   const q = slot ? questions.get(slot.id) : undefined;
   const resp = slot ? responses[slot.id] ?? EMPTY_RESP : EMPTY_RESP;
   const spentMs = used(now);
   const left = durationMs - spentMs;
+
+  /* Timed halves (MHT CET). Which half you are in is read off the clock, so it
+     survives leaving and reopening with nothing stored; starting the next one
+     early moves the clock to its start. A subject outside it can't be opened. */
+  const { parts } = paper.blueprint;
+  const ends = useMemo(() => (parts ?? []).map((_, i, ps) => ps.slice(0, i + 1).reduce((a, p) => a + p.mins, 0) * 60_000), [parts]);
+  const part = Math.max(0, Math.min(ends.length - 1, ends.filter(e => spentMs >= e).length));
+  const inPart = (i: number) => !parts || !slots[i] || parts[part].subjects.includes(slots[i].subject);
+  const partLeft = parts ? ends[part] - spentMs : left;
+  const nextPart = parts?.[part + 1];
 
   /* Opening a question shows its saved answer; anything picked and not saved
      is gone the moment you look away — NTA's rule. Set in the same update as
@@ -171,22 +202,22 @@ const CbtExam: React.FC<Props> = ({ paper, questions, dark, onProgress, onSubmit
   const takeSpent = (): number => {
     const spent = Date.now() - enteredAt.current;
     enteredAt.current = Date.now();
-    return Math.max(0, spent);
+    // Time on the submit screen belongs to no question.
+    return phase === 'exam' ? Math.max(0, spent) : 0;
   };
   const addTime = (r: Record<string, Resp>, id: string | undefined, ms: number): Record<string, Resp> => {
     if (!id || !ms) return r;
-    const cur = r[id] ?? EMPTY_RESP;
-    return { ...r, [id]: { ...cur, t: cur.t + ms } };
+    return { ...r, [id]: bank(r[id] ?? EMPTY_RESP, ms, capById.get(id) ?? null) };
   };
 
   const submit = useCallback(() => {
     if (submitted.current || !startedAt) return;
     submitted.current = true;
-    const spent = Date.now() - enteredAt.current;
+    const spent = takeSpent();
     pauseClock();
-    onSubmit(addTime(responsesRef.current, slot?.id, Math.max(0, spent)), startedAt, banked.current);
+    onSubmit(addTime(responsesRef.current, slot?.id, spent), startedAt, banked.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onSubmit, startedAt, slot]);
+  }, [onSubmit, startedAt, slot, phase]);
 
   // The clock: a tick to redraw, the run on disk every 5 s, and a stop while the paper is out of sight.
   useEffect(() => {
@@ -199,7 +230,43 @@ const CbtExam: React.FC<Props> = ({ paper, questions, dark, onProgress, onSubmit
     return () => { window.clearInterval(tick); window.clearInterval(disk); pauseClock(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, idx]);
-  useEffect(() => { if (!practice && phase !== 'instructions' && startedAt && left <= 0) submit(); }, [now, left, phase, practice, startedAt, submit]);
+
+  /* The question's own clock. A timeout lands on the exact end, so the seconds
+     between ticks never eat into the paper's total. Runs before the submit
+     effect: at the end of a capped paper the last pick is saved, then handed in. */
+  const liveMs = phase === 'exam' && segment.current !== null ? Math.max(0, now - enteredAt.current) : 0;
+  const closed = isClosed(resp, capMs);
+  const questionLeft = capMs === null ? 0 : capLeft(resp, capMs, liveMs);
+  useEffect(() => {
+    if (capMs === null || phase !== 'exam' || !slot || segment.current === null) return;
+    const cur = responsesRef.current[slot.id];
+    if (isClosed(cur, capMs)) return;
+    const rest = capLeft(cur, capMs, Date.now() - enteredAt.current);
+    if (rest > 0) {
+      const id = rest < 1500 ? window.setTimeout(() => setNow(Date.now()), rest + 5) : 0;
+      return () => window.clearTimeout(id);
+    }
+    closeQuestion();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [now, phase, idx, capMs]);
+  useEffect(() => {
+    if (practice || phase === 'instructions' || !startedAt || left > 0) return;
+    if (capMs !== null && phase === 'exam') responsesRef.current = keepPick(responsesRef.current);
+    submit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [now, left, phase, practice, startedAt, submit]);
+
+  // A half that ends takes its questions with it. An unsaved pick is dropped, as always.
+  useEffect(() => {
+    if (phase === 'instructions' || inPart(idx)) return;
+    const ms = takeSpent();
+    setResponses(r => addTime(r, slot?.id, ms));
+    const to = slots.findIndex((_, i) => inPart(i));
+    if (to >= 0) moveTo(to);
+    setPaletteOpen(false);
+    setPhase('exam');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [part, phase, idx]);
 
   // A save a minute, and one whenever the tab hides (which also stops the clock, and the question's own timer).
   useEffect(() => {
@@ -231,7 +298,7 @@ const CbtExam: React.FC<Props> = ({ paper, questions, dark, onProgress, onSubmit
 
   /* ── Actions ── */
   const go = (to: number) => {
-    if (to < 0 || to >= slots.length) return;
+    if (to < 0 || to >= slots.length || !inPart(to)) return;
     const from = slot?.subject;
     const ms = takeSpent();
     setResponses(r => addTime(r, slot?.id, ms));
@@ -240,7 +307,7 @@ const CbtExam: React.FC<Props> = ({ paper, questions, dark, onProgress, onSubmit
     if (from && slots[to].subject !== from && startedAt) onProgress(responsesRef.current, startedAt, used());
   };
 
-  const hasDraft = draft !== null && draft !== '' && draft !== '-' && draft !== '.';
+  const hasDraft = draft !== null && draft !== '' && draft !== '-' && draft !== '.' && !(Array.isArray(draft) && !draft.length);
   const write = (next: (cur: Resp) => Resp) => {
     const ms = takeSpent();
     setResponses(r => {
@@ -249,18 +316,46 @@ const CbtExam: React.FC<Props> = ({ paper, questions, dark, onProgress, onSubmit
     });
   };
 
+  /** The pick on screen, saved on the student's behalf. Only under a cap: without one, NTA's rule stands. */
+  const keepPick = (r: Record<string, Resp>): Record<string, Resp> => {
+    if (!slot || !hasDraft || isClosed(r[slot.id], capMs)) return r;
+    const cur = r[slot.id] ?? EMPTY_RESP;
+    return { ...r, [slot.id]: { ...cur, a: draft, s: cur.s === 'mr' || cur.s === 'amr' ? 'amr' : 'ans' } };
+  };
+  const closeQuestion = () => {
+    if (!slot || capMs === null) return;
+    takeSpent();
+    const kept = keepPick(responsesRef.current);
+    const next = { ...kept, [slot.id]: { ...(kept[slot.id] ?? EMPTY_RESP), t: capMs } };
+    responsesRef.current = next;
+    setResponses(next);
+    setDraft(next[slot.id].a);
+    if (!practice) toNextOpen(next);
+  };
+  const toNextOpen = (r: Record<string, Resp> = responsesRef.current) => {
+    const to = nextOpen(slots.length, idx, i => closedIn(r, slots[i].id) || !inPart(i));
+    setPaletteOpen(false);
+    if (to < 0) setPhase('confirm'); else moveTo(to);
+  };
+  /** On after a save: the next question, or under a cap the next one still open. */
+  const onward = () => {
+    let to = idx + 1;
+    while (to < slots.length && closedIn(responses, slots[to].id)) to += 1;
+    if (to < slots.length && inPart(to)) moveTo(to);
+  };
+
   const saveNext = () => {
-    if (!slot) return;
+    if (!slot || closed) return;
     write(cur => (hasDraft ? { ...cur, a: draft, s: 'ans' } : { ...cur, a: null, s: cur.s === 'mr' ? 'mr' : 'na' }));
-    if (idx + 1 < slots.length) moveTo(idx + 1);
+    onward();
   };
   const markNext = () => {
-    if (!slot) return;
+    if (!slot || closed) return;
     write(cur => (hasDraft ? { ...cur, a: draft, s: 'amr' } : { ...cur, a: null, s: 'mr' }));
-    if (idx + 1 < slots.length) moveTo(idx + 1);
+    onward();
   };
   const clearResponse = () => {
-    if (!slot) return;
+    if (!slot || closed) return;
     setDraft(null);
     write(cur => ({ ...cur, a: null, s: 'na' }));
   };
@@ -277,11 +372,26 @@ const CbtExam: React.FC<Props> = ({ paper, questions, dark, onProgress, onSubmit
     setResponses(r => addTime(r, slot?.id, ms));
     setPhase('confirm');
   };
+  /** On to the next half before its time. */
+  const startNextPart = () => {
+    banked.current = Math.max(used(), ends[part]);
+    segment.current = document.visibilityState === 'visible' ? Date.now() : null;
+    setNow(Date.now());
+    setPhase('exam');
+  };
   const leave = () => {
     pauseClock();
     if (startedAt) onProgress(addTime(responsesRef.current, slot?.id, takeSpent()), startedAt, banked.current);
     onLeave();
   };
+
+  /** A single-correct pick replaces; a multi-correct one toggles, kept in A–D order. */
+  const pick = (i: number) => setDraft(prev => {
+    if (q?.kind !== 'multi') return i;
+    const cur = Array.isArray(prev) ? prev : [];
+    const next = cur.includes(i) ? cur.filter(x => x !== i) : [...cur, i].sort();
+    return next.length ? next : null;
+  });
 
   // From the latest value, so taps faster than a render are never dropped.
   const key = (k: string) => setDraft(prev => {
@@ -301,23 +411,55 @@ const CbtExam: React.FC<Props> = ({ paper, questions, dark, onProgress, onSubmit
       <p className="num-timer text-[20px] md:text-[22px] leading-none tabular-nums">{clock(spentMs)}</p>
     </div>
   ) : (
-    <div className={`text-right ${left < 5 * 60_000 ? 'text-rose-500' : t.heading}`}>
-      <p className={`text-[9px] font-ui font-bold uppercase tracking-[0.1em] ${t.muted}`}>Time left</p>
-      <p className="num-timer text-[20px] md:text-[22px] leading-none tabular-nums">{clock(Math.max(0, left))}</p>
+    <div className={`text-right ${partLeft < 5 * 60_000 ? 'text-rose-500' : t.heading}`}>
+      <p className={`text-[9px] font-ui font-bold uppercase tracking-[0.1em] ${t.muted}`}>{parts ? `Part ${part + 1} of ${parts.length}` : 'Time left'}</p>
+      <p className="num-timer text-[20px] md:text-[22px] leading-none tabular-nums">{clock(Math.max(0, partLeft))}</p>
     </div>
   );
 
+  /* Practice shows the answer to a question whose time ran out. Asked for again
+     when a closed one is opened after a reload; `failed` offers a retry. */
+  const [revealed, setRevealed] = useState<Record<string, QAnswer | 'failed'>>({});
+  const shown = slot ? revealed[slot.id] : undefined;
+  const revealId = practice && phase === 'exam' && closed && slot && !shown ? slot.id : null;
+  useEffect(() => {
+    if (!revealId) return;
+    const own = questions.get(revealId)?.answer ?? null;
+    let live = true;
+    const put = (a: QAnswer | null) => { if (live) setRevealed(x => ({ ...x, [revealId]: a ?? 'failed' })); };
+    if (own || !onReveal) put(own);
+    else onReveal(revealId).then(put, () => put(null));
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revealId]);
+  const answer = shown && shown !== 'failed' ? shown : null;
+
+  const urgent = !closed && questionLeft <= 15_000;
+  const capTimer = capMs !== null && phase === 'exam' && (
+    <div className={`text-right ${closed ? t.faint : urgent ? 'text-rose-500' : t.heading}`} role="timer" aria-label={closed ? 'This question is closed' : `${clock(questionLeft + 999)} left on this question`}>
+      <p className={`text-[9px] font-ui font-bold uppercase tracking-[0.1em] ${t.muted}`}>This one</p>
+      <p className="num-timer text-[20px] md:text-[22px] leading-none tabular-nums">{closed ? 'Closed' : clock(questionLeft + 999)}</p>
+    </div>
+  );
+
+  const style = paper.blueprint.spec.kind === 'style' ? STYLES[paper.blueprint.spec.style] : null;
   const shell = (children: React.ReactNode) => (
     <Overlay>
       <div className={`safe-top fixed inset-0 z-[140] flex flex-col font-ui mk-fade ${dark ? 'bg-[#0B0B0D] text-white' : 'bg-[#FAFAF9] text-zinc-900'}`} role="dialog" aria-modal="true" aria-label={paper.name}>
         <div className={`shrink-0 flex items-center gap-3 px-4 md:px-6 h-14 border-b ${t.rule}`}>
           <button onClick={leave} aria-label="Leave the paper" title="Leave. The clock stops until you're back" className={`w-9 h-9 -ml-2 rounded-full flex items-center justify-center ${t.hover} ${t.muted}`}>✕</button>
           <div className="min-w-0 flex-1">
-            <p className={`text-[9px] font-bold uppercase tracking-[0.1em] ${t.muted}`}>{practice ? 'Practice · no time limit' : 'Mock · JEE Main pattern'}</p>
+            <p className={`text-[9px] font-bold uppercase tracking-[0.1em] ${t.muted}`}>{practice ? 'Practice' : 'Mock'} · {cap !== undefined ? (typeof cap === 'number' ? `${capLabel(cap)} a question` : capLabel(cap)) : practice ? 'no time limit' : style ? `${style.name} pattern` : paper.blueprint.spec.kind === 'custom' ? 'your mix' : 'JEE Main pattern'}</p>
             <p className={`text-[14px] font-bold truncate ${t.heading}`}>{paper.name}</p>
           </div>
+          {capTimer}
           {phase !== 'instructions' && timer}
         </div>
+        {capMs !== null && phase === 'exam' && (
+          <div className={`shrink-0 h-[3px] ${dark ? 'bg-white/[0.05]' : 'bg-zinc-100'}`} aria-hidden="true">
+            <div className={`h-full ${urgent ? 'bg-rose-500' : dark ? 'bg-white/60' : 'bg-zinc-800'}`} style={{ width: `${(questionLeft / capMs) * 100}%` }} />
+          </div>
+        )}
         {children}
       </div>
     </Overlay>
@@ -325,18 +467,31 @@ const CbtExam: React.FC<Props> = ({ paper, questions, dark, onProgress, onSubmit
 
   /* ── Instructions ── */
   if (phase === 'instructions') {
-    const mcq = paper.blueprint.sections.filter(s => s.kind === 'mcq').reduce((a, s) => a + s.ids.length, 0);
-    const num = slots.length - mcq;
-    const { right, wrong } = paper.blueprint.marking;
+    // One line per section letter and marking: "Section A · 60 single correct · +4 / -1".
+    const lines = Array.from(slots.reduce((m, s) => {
+      const kind = questions.get(s.id)?.kind ?? 'mcq';
+      const key = `${s.section}|${marksLabel(s.marking)}|${s.from ?? ''}`;
+      const cur = m.get(key) ?? { section: s.section, kind, marks: marksLabel(s.marking), from: s.from, n: 0, subjects: new Set<CbtSubject>() };
+      cur.n += 1;
+      cur.subjects.add(s.subject);
+      return m.set(key, cur);
+    }, new Map<string, { section: SectionLetter; kind: QKind; marks: string; from?: MixExam; n: number; subjects: Set<CbtSubject> }>()).values()).sort((a, b) => (a.section < b.section ? -1 : 1));
+    const split = !lines.some(l => l.from) && lines.some(l => l.subjects.size < subjects.length);
     return shell(
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-2xl mx-auto px-5 md:px-8 py-8 md:py-12 mk-rise">
-          <p className={`font-display text-[32px] md:text-[42px] leading-[1.05] ${t.heading}`}>{slots.length} questions. {practice ? 'No time limit.' : `${paper.blueprint.durationMins} minutes.`}</p>
-          <p className={`font-accent text-[19px] mt-2 ${t.muted}`}>{practice ? 'Take your time. Answers when you finish.' : 'Treat it like the real one.'}</p>
+          <p className={`font-display text-[32px] md:text-[42px] leading-[1.05] ${t.heading}`}>{slots.length} questions. {!practice ? `${paper.blueprint.durationMins} minutes.` : cap !== undefined ? (typeof cap === 'number' ? `${capLabel(cap)} each.` : 'JEE pace.') : 'No time limit.'}</p>
+          <p className={`font-accent text-[19px] mt-2 ${t.muted}`}>{!practice ? 'Treat it like the real one.' : cap !== undefined ? 'Beat the clock.' : 'Take your time. Answers when you finish.'}</p>
           <div className={`mt-8 rounded-2xl border p-5 md:p-6 space-y-3 text-[13px] ${t.card}`}>
-            <p className={t.body}><b className={t.heading}>Section A</b> · {mcq} single-correct MCQs. <b className={t.heading}>Section B</b> · {num} numerical answers, typed on the keypad.</p>
-            <p className={t.body}>Marking: <b className={t.heading}>+{right}</b> right, <b className={t.heading}>{wrong}</b> wrong, 0 left blank. Same for numericals.</p>
+            {lines.map(l => (
+              <p key={l.section + l.marks + (l.from ?? '')} className={t.body}>
+                <b className={t.heading}>Section {l.section}</b> · {l.from ? `${MIX[l.from].name} · ` : ''}{split ? `${Array.from(l.subjects).join(' and ')} · ` : ''}{l.n} {KIND_LABEL[l.kind].toLowerCase()} · <b className={t.heading}>{l.marks}</b>
+              </p>
+            ))}
+            {slots.some(s => s.marking.partial) && <p className={t.body}>Partial marks: +1 for each right option you pick, if you pick no wrong one. All of them right gets the full +4.</p>}
+            {parts && <p className={t.body}>{parts.map((p, i) => `${i ? 'then ' : ''}${p.mins} minutes for ${p.subjects.join(' and ')}`).join(', ')}. When a part ends you can’t go back to it.</p>}
             <p className={t.body}>An answer counts only after <b className={t.heading}>Save & Next</b> or <b className={t.heading}>Mark for Review & Next</b>. Moving away without saving drops it, just like NTA.</p>
+            {cap !== undefined && <p className={t.body}>Time per question: <b className={t.heading}>{capText(cap, subjects)}</b>. When it’s up, your pick is saved and the question closes for good{practice ? ', and you see the answer' : ''}. Leave early and the time left on it waits for you.</p>}
             <p className={t.body}>The clock only runs while this paper is on your screen. Switch away or close it and the clock stops until you're back.{practice ? '' : ' At zero, the paper submits itself.'}</p>
           </div>
           {paper.blueprint.notes.length > 0 && (
@@ -360,7 +515,7 @@ const CbtExam: React.FC<Props> = ({ paper, questions, dark, onProgress, onSubmit
               </p>
             </div>
           )}
-          {paper.bank === 'pyq' && <p className={`mt-4 text-[11px] ${t.faint}`}>{NTA_CREDIT}</p>}
+          {paper.bank === 'pyq' && <Credits questions={slots.map(s => questions.get(s.id))} className={`mt-4 text-[11px] ${t.faint}`} />}
           <button onClick={begin} className={`${btn} w-full mt-8 py-4 text-[11px] ${t.primary}`}>I’m ready. Start the clock.</button>
           <button onClick={onLeave} className={`${btn} w-full mt-2 py-3 ${t.muted}`}>Not now</button>
         </div>
@@ -373,8 +528,8 @@ const CbtExam: React.FC<Props> = ({ paper, questions, dark, onProgress, onSubmit
     return shell(
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-2xl mx-auto px-5 md:px-8 py-8 md:py-12 mk-rise">
-          <p className={`font-display text-[30px] md:text-[38px] leading-[1.05] ${t.heading}`}>{practice ? 'Finish practice?' : 'Submit the paper?'}</p>
-          <p className={`text-[13px] mt-2 ${t.muted}`}>{practice ? `${clock(spentMs)} spent. You see the answers right after.` : `${clock(Math.max(0, left))} still on the clock. You can’t change anything after this.`}</p>
+          <p className={`font-display text-[30px] md:text-[38px] leading-[1.05] ${t.heading}`}>{practice ? 'Finish practice?' : nextPart ? `Done with ${parts![part].subjects.join(' and ')}?` : 'Submit the paper?'}</p>
+          <p className={`text-[13px] mt-2 ${t.muted}`}>{practice ? `${clock(spentMs)} spent. You see the answers right after.` : nextPart ? `${clock(Math.max(0, partLeft))} left in this part. Start ${nextPart.subjects.join(' and ')} and you can’t come back. In the real exam you’d wait for the clock.` : `${clock(Math.max(0, left))} still on the clock. You can’t change anything after this.`}</p>
           <div className={`mt-6 rounded-2xl border overflow-x-auto ${t.card}`}>
             <table className="w-full text-[12px] tabular-nums">
               <thead>
@@ -397,7 +552,7 @@ const CbtExam: React.FC<Props> = ({ paper, questions, dark, onProgress, onSubmit
             </table>
           </div>
           <div className="flex flex-col sm:flex-row gap-3 mt-8">
-            <button onClick={submit} className={`${btn} flex-1 py-4 ${t.primary}`}>{practice ? 'Finish and review' : 'Submit paper'}</button>
+            <button onClick={nextPart ? startNextPart : submit} className={`${btn} flex-1 py-4 ${t.primary}`}>{practice ? 'Finish and review' : nextPart ? `Start ${nextPart.subjects.join(' and ')}` : 'Submit paper'}</button>
             <button onClick={() => setPhase('exam')} className={`${btn} flex-1 py-4 ${t.ghost}`}>Go back</button>
           </div>
         </div>
@@ -408,6 +563,7 @@ const CbtExam: React.FC<Props> = ({ paper, questions, dark, onProgress, onSubmit
   /* ── The exam ── */
   const palette = (
     <div className="space-y-5">
+      {cap !== undefined && <p className={`text-[11px] ${t.muted}`}>Faded questions are closed. You can look, not change.</p>}
       <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-[10px]">
         {(['ans', 'na', 'nv', 'mr', 'amr'] as RespStatus[]).map(s => {
           const c = statusCounts(slots.filter(x => x.subject === slot?.subject).map(x => x.id), responses)[s];
@@ -418,7 +574,7 @@ const CbtExam: React.FC<Props> = ({ paper, questions, dark, onProgress, onSubmit
           );
         })}
       </div>
-      {(['A', 'B'] as const).map(sec => {
+      {(['A', 'B', 'C'] as const).map(sec => {
         const here = slots.map((s, i) => ({ s, i })).filter(x => x.s.subject === slot?.subject && x.s.section === sec);
         if (!here.length) return null;
         return (
@@ -426,7 +582,7 @@ const CbtExam: React.FC<Props> = ({ paper, questions, dark, onProgress, onSubmit
             <p className={`text-[10px] font-bold uppercase tracking-[0.06em] mb-2 ${t.muted}`}>{slot?.subject} · Section {sec}</p>
             <div className="flex flex-wrap gap-2">
               {here.map(({ s, i }) => (
-                <button key={s.id} onClick={() => go(i)} aria-label={`Question ${s.n}, ${STATUS_LABEL[(responses[s.id] ?? EMPTY_RESP).s]}`}>
+                <button key={s.id} onClick={() => go(i)} aria-label={`Question ${s.n}, ${STATUS_LABEL[(responses[s.id] ?? EMPTY_RESP).s]}${closedIn(responses, s.id) ? ', closed' : ''}`} style={{ opacity: closedIn(responses, s.id) && i !== idx ? 0.45 : 1 }}>
                   <Mark s={(responses[s.id] ?? EMPTY_RESP).s} dark={dark} current={i === idx}>{s.n}</Mark>
                 </button>
               ))}
@@ -445,7 +601,7 @@ const CbtExam: React.FC<Props> = ({ paper, questions, dark, onProgress, onSubmit
           const on = slot?.subject === s;
           const first = slots.findIndex(x => x.subject === s);
           return (
-            <button key={s} onClick={() => go(first)} className={`px-4 py-3 text-[12px] font-bold border-b-2 -mb-px whitespace-nowrap transition-colors ${on ? (dark ? 'border-white text-white' : 'border-zinc-900 text-zinc-900') : `border-transparent ${t.muted}`}`}>
+            <button key={s} disabled={!inPart(first)} title={inPart(first) ? undefined : 'Not open in this part'} onClick={() => go(first)} className={`disabled:opacity-40 px-4 py-3 text-[12px] font-bold border-b-2 -mb-px whitespace-nowrap transition-colors ${on ? (dark ? 'border-white text-white' : 'border-zinc-900 text-zinc-900') : `border-transparent ${t.muted}`}`}>
               <span className="inline-block w-1.5 h-1.5 rounded-full mr-2 align-middle" style={{ background: subjectDot(s) }} />{s}
             </button>
           );
@@ -461,9 +617,9 @@ const CbtExam: React.FC<Props> = ({ paper, questions, dark, onProgress, onSubmit
                 <div className="flex items-center gap-2 flex-wrap mb-4">
                   <span className={`text-[15px] font-bold ${t.heading}`}>Question {slot.n}</span>
                   <span className={`text-[11px] px-2 py-0.5 rounded-full border ${dark ? 'border-white/[0.08] text-zinc-400' : 'border-zinc-200 text-zinc-600'}`}>
-                    Section {slot.section} · {q?.kind === 'numerical' ? 'Numerical value' : 'Single correct'}
+                    {slot.from ? `${MIX[slot.from].name} · ` : ''}Section {slot.section} · {KIND_LABEL[q?.kind ?? 'mcq']}
                   </span>
-                  <span className={`text-[11px] ${t.faint}`}>+{paper.blueprint.marking.right} / {paper.blueprint.marking.wrong}</span>
+                  <span className={`text-[11px] ${t.faint}`}>{marksLabel(slot.marking)}</span>
                 </div>
                 {!q ? (
                   <p className={`text-[14px] ${t.muted}`}>This question was deleted from your bank. Skip it.</p>
@@ -473,21 +629,27 @@ const CbtExam: React.FC<Props> = ({ paper, questions, dark, onProgress, onSubmit
                       <Tex text={q.body} figures={q.figures} />
                       <LooseFigures body={q.body} options={q.options} figures={q.figures} />
                     </div>
-                    {q.kind === 'mcq' && q.options ? (
+                    {q.kind !== 'numerical' && q.options ? (
                       <div className="mt-6 space-y-2.5">
                         {q.options.map((o, i) => {
-                          const on = draft === i;
+                          const on = Array.isArray(draft) ? draft.includes(i) : draft === i;
+                          const isRight = isRightOption(answer, i);
+                          const isMiss = !!answer && on && !isRight;
                           return (
                             <button
                               key={i}
                               type="button"
-                              onClick={() => setDraft(i)}
+                              onClick={() => pick(i)}
+                              disabled={closed}
                               aria-pressed={on}
-                              className={`w-full flex items-start gap-3.5 p-3.5 rounded-xl border text-left transition-all ${on
+                              className={`w-full flex items-start gap-3.5 p-3.5 rounded-xl border text-left transition-all ${isRight
+                                ? dark ? 'border-emerald-400/60 bg-emerald-400/10' : 'border-emerald-400 bg-emerald-50'
+                                : isMiss ? dark ? 'border-rose-400/60 bg-rose-400/10' : 'border-rose-300 bg-rose-50'
+                                : on
                                 ? dark ? 'border-white bg-white/[0.06]' : 'border-zinc-900 bg-zinc-50'
                                 : dark ? 'border-white/[0.08] bg-[#111114] hover:border-white/[0.2]' : 'border-zinc-200 bg-white hover:border-zinc-400 shadow-sm'}`}
                             >
-                              <span className={`w-7 h-7 shrink-0 rounded-full border-2 flex items-center justify-center text-[11px] font-black ${on ? (dark ? 'border-white bg-white text-black' : 'border-zinc-900 bg-zinc-900 text-white') : dark ? 'border-white/[0.18] text-zinc-400' : 'border-zinc-300 text-zinc-500'}`}>
+                              <span className={`w-7 h-7 shrink-0 ${q.kind === 'multi' ? 'rounded-md' : 'rounded-full'} border-2 flex items-center justify-center text-[11px] font-black ${on ? (dark ? 'border-white bg-white text-black' : 'border-zinc-900 bg-zinc-900 text-white') : dark ? 'border-white/[0.18] text-zinc-400' : 'border-zinc-300 text-zinc-500'}`}>
                                 {OPTION_LETTERS[i]}
                               </span>
                               <span className={`text-[15px] pt-0.5 ${t.heading}`}><Tex text={o} figures={q.figures} compact /></span>
@@ -502,17 +664,30 @@ const CbtExam: React.FC<Props> = ({ paper, questions, dark, onProgress, onSubmit
                         </div>
                         <div className="grid grid-cols-3 gap-2 mt-3">
                           {['7', '8', '9', '4', '5', '6', '1', '2', '3', '-', '0', '.'].map(k => (
-                            <button key={k} type="button" onClick={() => key(k)} className={`py-3 rounded-lg border text-[16px] font-bold active:scale-95 transition-transform ${t.ghost}`}>{k === '-' ? '±' : k}</button>
+                            <button key={k} type="button" disabled={closed} onClick={() => key(k)} className={`py-3 rounded-lg border text-[16px] font-bold active:scale-95 transition-transform ${t.ghost}`}>{k === '-' ? '±' : k}</button>
                           ))}
-                          <button type="button" onClick={() => key('back')} className={`col-span-2 py-3 rounded-lg border text-[12px] font-bold ${t.ghost}`}>⌫ Backspace</button>
-                          <button type="button" onClick={() => key('clear')} className={`py-3 rounded-lg border text-[12px] font-bold ${t.ghost}`}>Clear</button>
+                          <button type="button" disabled={closed} onClick={() => key('back')} className={`col-span-2 py-3 rounded-lg border text-[12px] font-bold ${t.ghost}`}>⌫ Backspace</button>
+                          <button type="button" disabled={closed} onClick={() => key('clear')} className={`py-3 rounded-lg border text-[12px] font-bold ${t.ghost}`}>Clear</button>
                         </div>
                       </div>
                     )}
-                    {resp.a !== null && draft !== resp.a && (
-                      <p className={`text-[11px] mt-4 ${dark ? 'text-amber-300' : 'text-amber-700'}`}>Not saved. Your saved answer is still {typeof resp.a === 'number' ? OPTION_LETTERS[resp.a] : resp.a}.</p>
+                    {closed && (
+                      <p className={`text-[12px] mt-4 ${t.muted}`}>Time’s up. {answer && resp.a !== null && q ? ({ right: 'You had it right. ', partial: 'Partly right. ', wrong: 'Not this time. ', skipped: '' }[outcomeOf({ ...q, answer }, resp)]) : ''}{resp.a === null ? 'No answer saved.' : `Your saved answer is ${answerText(resp.a)}.`}</p>
                     )}
-                    {resp.a === null && hasDraft && (
+                    {closed && practice && (
+                      answer ? (
+                        <p className={`text-[15px] font-bold mt-2 ${dark ? 'text-emerald-300' : 'text-emerald-700'}`} role="status">Answer: {answerText(answer)}</p>
+                      ) : shown === 'failed' ? (
+                        <p className={`text-[12px] mt-2 ${t.muted}`} role="status">
+                          The answer didn’t load. You’ll see it when you finish.{' '}
+                          <button type="button" className="font-bold underline underline-offset-2" onClick={() => setRevealed(({ [slot.id]: _, ...rest }) => rest)}>Try again</button>
+                        </p>
+                      ) : <p className={`text-[12px] mt-2 ${t.muted}`}>Getting the answer…</p>
+                    )}
+                    {!closed && resp.a !== null && !samePick(draft, resp.a) && (
+                      <p className={`text-[11px] mt-4 ${dark ? 'text-amber-300' : 'text-amber-700'}`}>Not saved. Your saved answer is still {answerText(resp.a)}.</p>
+                    )}
+                    {!closed && resp.a === null && hasDraft && (
                       <p className={`text-[11px] mt-4 ${dark ? 'text-amber-300' : 'text-amber-700'}`}>Not saved yet.</p>
                     )}
                   </>
@@ -523,19 +698,21 @@ const CbtExam: React.FC<Props> = ({ paper, questions, dark, onProgress, onSubmit
 
           {/* Actions. Phone: the two saves on top, navigation under them. */}
           <div className={`shrink-0 border-t px-3 md:px-6 py-3 grid grid-cols-2 gap-2 md:flex md:flex-wrap md:items-center ${t.rule} ${dark ? 'bg-[#0B0B0D]' : 'bg-[#FAFAF9]'}`}>
+            {closed ? <button onClick={() => toNextOpen()} className={`${btn} col-span-2 px-6 py-3 ${t.primary}`}>Next question</button> : <>
             <button onClick={saveNext} className={`${btn} px-4 py-3 bg-[#16a34a] text-white hover:bg-[#15803d]`}>Save & Next</button>
             <button onClick={markNext} className={`${btn} px-4 py-3 bg-[#7c3aed] text-white hover:bg-[#6d28d9]`}>
               <span className="md:hidden">Mark & Next</span><span className="hidden md:inline">Mark for Review & Next</span>
             </button>
+            </>}
             <div className="col-span-2 flex items-center gap-2 md:contents">
-              <button onClick={clearResponse} className={`${btn} px-3 md:px-4 py-3 ${t.ghost}`}>
+              <button onClick={clearResponse} disabled={closed} className={`${btn} px-3 md:px-4 py-3 ${t.ghost}`}>
                 <span className="md:hidden">Clear</span><span className="hidden md:inline">Clear Response</span>
               </button>
               <div className="flex-1" />
               <button onClick={() => setPaletteOpen(true)} className={`md:hidden ${btn} px-3 py-3 ${t.ghost}`}>Palette</button>
-              <button onClick={() => go(idx - 1)} disabled={idx === 0} aria-label="Back" className={`${btn} px-3 py-3 ${t.ghost}`}>‹<span className="hidden md:inline"> Back</span></button>
-              <button onClick={() => go(idx + 1)} disabled={idx >= slots.length - 1} aria-label="Next" className={`${btn} px-3 py-3 ${t.ghost}`}><span className="hidden md:inline">Next </span>›</button>
-              <button onClick={toConfirm} className={`md:hidden ${btn} px-4 py-3 ${practice ? t.ghost : t.primary}`}>{practice ? 'Finish' : 'Submit'}</button>
+              <button onClick={() => go(idx - 1)} disabled={idx === 0 || !inPart(idx - 1)} aria-label="Back" className={`${btn} px-3 py-3 ${t.ghost}`}>‹<span className="hidden md:inline"> Back</span></button>
+              <button onClick={() => go(idx + 1)} disabled={idx >= slots.length - 1 || !inPart(idx + 1)} aria-label="Next" className={`${btn} px-3 py-3 ${t.ghost}`}><span className="hidden md:inline">Next </span>›</button>
+              <button onClick={toConfirm} className={`md:hidden ${btn} px-4 py-3 ${practice ? t.ghost : t.primary}`}>{practice ? 'Finish' : nextPart ? 'Next part' : 'Submit'}</button>
             </div>
           </div>
         </div>
@@ -544,7 +721,7 @@ const CbtExam: React.FC<Props> = ({ paper, questions, dark, onProgress, onSubmit
         <aside className={`hidden md:flex flex-col w-[300px] shrink-0 border-l ${t.rule}`}>
           <div className="flex-1 overflow-y-auto p-5">{palette}</div>
           <div className={`shrink-0 border-t p-4 ${t.rule}`}>
-            <button onClick={toConfirm} className={`${btn} w-full py-3.5 ${practice ? t.ghost : t.primary}`}>{practice ? 'Finish practice' : 'Submit'}</button>
+            <button onClick={toConfirm} className={`${btn} w-full py-3.5 ${practice ? t.ghost : t.primary}`}>{practice ? 'Finish practice' : nextPart ? 'Next part' : 'Submit'}</button>
           </div>
         </aside>
       </div>

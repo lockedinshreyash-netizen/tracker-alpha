@@ -9,6 +9,7 @@ once the load is done.) Run pyq.sql first.
 
     scripts/pyq/.venv/bin/python -I scripts/pyq/load.py              # every bundle in out/
     scripts/pyq/.venv/bin/python -I scripts/pyq/load.py 2026-0402-S1
+    scripts/pyq/.venv/bin/python -I scripts/pyq/load.py open         # the open sets (datasets.py)
 
 Figures go to the private `pyq` bucket as <paper>/<file>, rows are upserted on
 NTA's Question ID, so a re-run replaces rather than duplicates. Figures already
@@ -117,6 +118,17 @@ def load(key: str, folder: pathlib.Path) -> str:
     return f"{len(rows)} questions ({answered} answerable), {len(todo)} figures uploaded"
 
 
+def load_open(key: str) -> str:
+    """The rows datasets.py kept: text only, upserted on (source, source_ref)."""
+    kept = json.loads((OUT / "open" / "rows.json").read_text())
+    rows = [{k: v for k, v in r.items() if not k.startswith("_")} for r in kept]
+    for i in range(0, len(rows), 200):
+        call("POST", "/rest/v1/pyq_questions?on_conflict=source,source_ref", key, json.dumps(rows[i:i + 200]).encode(), {
+            "Content-Type": "application/json", "Prefer": "resolution=merge-duplicates,return=minimal",
+        })
+    return f"{len(rows)} questions"
+
+
 def main(argv: list) -> int:
     key = env().get("SUPABASE_SERVICE_ROLE_KEY")
     if not key:
@@ -135,7 +147,13 @@ def main(argv: list) -> int:
         except Exception as e:
             failed += 1
             print(f"FAIL   {folder.name}: {str(e)[:300]}", flush=True)
-    print(f"\n{len(folders) - failed} papers loaded, {failed} failed")
+    if (not argv or "open" in argv) and (OUT / "open" / "rows.json").exists():
+        try:
+            print(f"ok     open sets: {load_open(key)}", flush=True)
+        except urllib.error.HTTPError as e:
+            failed += 1
+            print(f"FAIL   open sets: HTTP {e.code} {e.read()[:300]!r}", flush=True)
+    print(f"\n{len(folders)} papers tried, {failed} failed")
     return 1 if failed else 0
 
 

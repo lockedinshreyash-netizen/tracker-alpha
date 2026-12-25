@@ -18,9 +18,10 @@
 -- THE BANK CAN'T BE BULK-DOWNLOADED.
 -- `pyq_questions` has no client policy at all. A student reads:
 --   pyq_index()               what the generator needs: subject, kind, chapter…
---   pyq_create_paper(…)       a sitting, at most 90 questions, 12 a day, kept for good
+--   pyq_create_paper(…)       a sitting, at most 150 questions, 1,080 a day, kept for good
 --   pyq_paper_questions(id)   the images of their own paper's questions
 --   pyq_paper_answers(id)     the answers, only once that paper is submitted
+--   pyq_reveal_answer(id, q)  one answer, only in a practice paper with a time cap
 -- and figures are signed only for questions in a paper they own.
 
 
@@ -109,6 +110,80 @@ alter table public.pyq_questions add column if not exists search_text text;
 alter table public.pyq_questions drop constraint if exists pyq_search_text_len;
 alter table public.pyq_questions add constraint pyq_search_text_len check (char_length(search_text) <= 400);
 
+-- Text questions from openly licensed sets sit beside NTA's image ones
+-- (scripts/pyq/datasets.py). `source` says which set and carries its licence
+-- (the credit is in cbt/sources.ts); `source_ref` is its id there. They have no
+-- NTA id or paper, so they are never part of a real shift. `label` is what a
+-- student reads ("JEE Main 2025 · 24 Jan, Shift 1"). `multi` is a question with
+-- one or more right options: {"options":[0,2]}.
+alter table public.pyq_questions add column if not exists exam        text not null default 'mains';
+alter table public.pyq_questions add column if not exists source      text not null default 'nta';
+alter table public.pyq_questions add column if not exists source_ref  text;
+alter table public.pyq_questions add column if not exists label       text;
+alter table public.pyq_questions add column if not exists year        smallint;
+alter table public.pyq_questions add column if not exists fingerprint text;
+-- Never guessed: blank until enough students have sat the question.
+alter table public.pyq_questions add column if not exists difficulty_tier text;
+
+alter table public.pyq_questions alter column nta_id    drop not null;
+alter table public.pyq_questions alter column paper     drop not null;
+alter table public.pyq_questions alter column exam_date drop not null;
+alter table public.pyq_questions alter column shift     drop not null;
+alter table public.pyq_questions alter column number    drop not null;
+alter table public.pyq_questions alter column figures   set default '{}';
+
+do $$
+declare c text;
+begin
+  foreach c in array array[
+    'pyq_questions_kind_check', 'pyq_questions_body_check', 'pyq_questions_figures_check', 'pyq_options_shape', 'pyq_answer_shape',
+    'pyq_exam_known', 'pyq_source_known', 'pyq_nta_complete', 'pyq_label_len', 'pyq_year_range', 'pyq_tier_known'] loop
+    execute format('alter table public.pyq_questions drop constraint if exists %I', c);
+  end loop;
+end $$;
+
+alter table public.pyq_questions
+  add constraint pyq_questions_kind_check    check (kind in ('mcq', 'multi', 'numerical')),
+  add constraint pyq_questions_body_check    check (char_length(body) between 1 and 8000),
+  add constraint pyq_questions_figures_check check (cardinality(figures) <= 12),
+  add constraint pyq_exam_known              check (exam in ('mains', 'advanced')),
+  add constraint pyq_source_known            check (source in ('nta', 'pw', 'ck', 'jeebench')),
+  add constraint pyq_label_len               check (char_length(label) between 1 and 80),
+  add constraint pyq_year_range              check (year between 2000 and 2100),
+  add constraint pyq_tier_known              check (difficulty_tier in ('easy', 'medium', 'hard')),
+  -- An NTA row is a whole one, images included; any other names where it came from.
+  add constraint pyq_nta_complete check (
+    case when source = 'nta'
+      then nta_id is not null and paper is not null and exam_date is not null and shift is not null and number is not null and cardinality(figures) >= 1
+      else nta_id is null and paper is null and source_ref is not null and fingerprint is not null and label is not null
+    end
+  ),
+  add constraint pyq_options_shape check (
+    (kind in ('mcq', 'multi') and options is not null and jsonb_typeof(options) = 'array' and jsonb_array_length(options) = 4)
+    or (kind = 'numerical' and options is null)
+  ),
+  add constraint pyq_answer_shape check (
+    answer is null
+    or (jsonb_typeof(answer) = 'object' and case kind
+      when 'mcq' then coalesce((answer ->> 'option') in ('0', '1', '2', '3'), false)
+      when 'multi' then coalesce(jsonb_typeof(answer -> 'options') = 'array'
+        and jsonb_array_length(answer -> 'options') between 1 and 4
+        and answer -> 'options' <@ '[0, 1, 2, 3]'::jsonb, false)
+      else coalesce(jsonb_typeof(answer -> 'value') = 'number', false)
+    end)
+  );
+
+-- Which exams' mocks a question suits. Worked out, never typed in: a single-
+-- answer Main question also suits the one-answer, speed exams.
+alter table public.pyq_questions add column if not exists compatible_exams text[]
+  generated always as (case
+    when exam = 'advanced' then array['advanced']
+    when kind = 'mcq' then array['mains', 'bitsat', 'mhtcet']
+    else array['mains']
+  end) stored;
+
+create unique index if not exists pyq_questions_source_ref  on public.pyq_questions (source, source_ref);
+create unique index if not exists pyq_questions_fingerprint on public.pyq_questions (fingerprint);
 create index if not exists pyq_questions_paper on public.pyq_questions (paper, number);
 create index if not exists pyq_questions_figures on public.pyq_questions using gin (figures);
 
@@ -128,9 +203,10 @@ alter table public.cbt_papers add column if not exists bank text not null defaul
 alter table public.cbt_papers drop constraint if exists cbt_papers_bank_check;
 alter table public.cbt_papers add constraint cbt_papers_bank_check check (bank in ('private', 'pyq'));
 
--- 'shift' is a real NTA paper, sat as it was set.
+-- 'shift' is a real NTA paper, sat as it was set. 'style' is a mock in another
+-- exam's pattern (BITSAT, MHT-CET, Advanced) built from this bank.
 alter table public.cbt_papers drop constraint if exists cbt_papers_kind_check;
-alter table public.cbt_papers add constraint cbt_papers_kind_check check (kind in ('full', 'subject', 'chapters', 'shift'));
+alter table public.cbt_papers add constraint cbt_papers_kind_check check (kind in ('full', 'subject', 'chapters', 'shift', 'style', 'custom'));
 
 create index if not exists cbt_papers_pyq_recent on public.cbt_papers (user_id, created_at desc) where bank = 'pyq';
 
@@ -146,9 +222,9 @@ create policy "pyq owner update" on public.cbt_papers for update to authenticate
   with check (auth.uid() = user_id and bank = 'pyq' and public.pyq_open());
 
 -- A PYQ sitting is never deleted by a client, not even by a holder of `cbt`
--- (whose cbt.sql delete policy would otherwise reach it): the 12-a-day limit
+-- (whose cbt.sql delete policy would otherwise reach it): the daily limit
 -- counts the rows, so deleting one would buy another sitting, and another
--- 90 questions' images. Account deletion cascades from auth.users regardless.
+-- paper's worth of images. Account deletion cascades from auth.users regardless.
 drop policy if exists "pyq owner delete" on public.cbt_papers;
 drop policy if exists "pyq papers are kept" on public.cbt_papers;
 create policy "pyq papers are kept" on public.cbt_papers as restrictive for delete to authenticated
@@ -189,10 +265,13 @@ create trigger cbt_papers_guard before update on public.cbt_papers
 -- ═══════════════════════════════════════════════════════════════════════════
 
 -- Everything a paper can be built from, without the question itself.
-create or replace function public.pyq_index()
+-- Dropped first: its columns grew, which `create or replace` cannot do.
+drop function if exists public.pyq_index();
+create function public.pyq_index()
 returns table (
   id uuid, paper text, exam_date date, shift smallint, number smallint,
-  kind text, subject text, section text, class_id smallint, chapter text
+  kind text, subject text, section text, class_id smallint, chapter text,
+  source text, label text, year smallint, compatible_exams text[]
 )
 language plpgsql
 stable
@@ -204,17 +283,21 @@ begin
     raise exception 'not allowed' using errcode = '42501';
   end if;
   return query
-    select q.id, q.paper, q.exam_date, q.shift, q.number, q.kind, q.subject, q.section, q.class_id, q.chapter
+    select q.id, q.paper, q.exam_date, q.shift, q.number, q.kind, q.subject, q.section, q.class_id, q.chapter,
+           q.source, q.label, coalesce(q.year, extract(year from q.exam_date)::smallint), q.compatible_exams
     from public.pyq_questions q
     where q.answer is not null
-    order by q.paper, q.number;
+    -- The id last: the client pages through this, so the order must be total.
+    order by q.paper, q.number, q.id;
 end;
 $$;
 
-create or replace function public.pyq_paper_questions(p_paper uuid)
+drop function if exists public.pyq_paper_questions(uuid);
+create function public.pyq_paper_questions(p_paper uuid)
 returns table (
   id uuid, paper text, exam_date date, shift smallint, number smallint, kind text, subject text,
-  body text, options jsonb, figures text[], class_id smallint, chapter text
+  body text, options jsonb, figures text[], class_id smallint, chapter text,
+  source text, label text, year smallint, compatible_exams text[]
 )
 language plpgsql
 stable
@@ -234,7 +317,8 @@ begin
   end if;
   return query
     select q.id, q.paper, q.exam_date, q.shift, q.number, q.kind, q.subject,
-           q.body, q.options, q.figures, q.class_id, q.chapter
+           q.body, q.options, q.figures, q.class_id, q.chapter,
+           q.source, q.label, coalesce(q.year, extract(year from q.exam_date)::smallint), q.compatible_exams
     from public.pyq_questions q
     where q.id = any (ids);
 end;
@@ -266,12 +350,41 @@ end;
 $$;
 
 
+-- One answer before the paper is submitted, for a question whose time ran out.
+-- Practice with a time cap only, never a mock. It opens nothing new: a practice
+-- paper's owner can submit it at any moment and read every answer.
+create or replace function public.pyq_reveal_answer(p_paper uuid, p_question uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  found_answer jsonb;
+begin
+  if not public.pyq_open() then
+    raise exception 'not allowed' using errcode = '42501';
+  end if;
+  select q.answer into found_answer
+    from public.cbt_papers c join public.pyq_questions q on q.id = p_question
+    where c.id = p_paper and c.user_id = auth.uid() and c.bank = 'pyq'
+      and c.blueprint ->> 'mode' = 'practice' and c.blueprint ? 'capSecs'
+      and p_question = any (c.question_ids);
+  if found_answer is null then
+    raise exception 'answers come after you submit' using errcode = 'P0002';
+  end if;
+  return found_answer;
+end;
+$$;
+
+
 -- ═══════════════════════════════════════════════════════════════════════════
 -- 5. Creating a sitting
 --
 -- The paper is chosen on the device (cbt/generate.ts, seeded and tested); the
--- server checks it: real, answerable questions, no repeats, at most 90, and at
--- most 12 new sittings in 24 hours.
+-- server checks it: real, answerable questions, no repeats, at most 150 (an MHT-CET
+-- paper), and at most 1,080 questions in 24 hours, however they are split.
 -- ═══════════════════════════════════════════════════════════════════════════
 
 create or replace function public.pyq_create_paper(
@@ -290,8 +403,8 @@ begin
   if not public.pyq_open() then
     raise exception 'not allowed' using errcode = '42501';
   end if;
-  if n < 1 or n > 90 then
-    raise exception 'a paper holds 1 to 90 questions' using errcode = '22023';
+  if n < 1 or n > 150 then
+    raise exception 'a paper holds 1 to 150 questions' using errcode = '22023';
   end if;
   if (select count(distinct x) from unnest(p_question_ids) x) <> n then
     raise exception 'a question appears twice' using errcode = '22023';
@@ -299,10 +412,12 @@ begin
   if (select count(*) from public.pyq_questions q where q.id = any (p_question_ids) and q.answer is not null) <> n then
     raise exception 'unknown question' using errcode = '22023';
   end if;
-  select count(*) into recent from public.cbt_papers
+  -- One at a time per student, so two requests at once can't both pass the limit.
+  perform pg_advisory_xact_lock(hashtextextended('pyq:' || auth.uid()::text, 0));
+  select coalesce(sum(cardinality(question_ids)), 0) into recent from public.cbt_papers
     where user_id = auth.uid() and bank = 'pyq' and created_at > now() - interval '24 hours';
-  if recent >= 12 then
-    raise exception 'That''s 12 papers today. Come back tomorrow.' using errcode = '54000';
+  if recent + n > 1080 then
+    raise exception 'That''s today''s question limit. Come back tomorrow.' using errcode = '54000';
   end if;
   return query
     insert into public.cbt_papers (user_id, name, kind, blueprint, seed, question_ids, bank)
@@ -352,6 +467,7 @@ create policy "pyq figures select" on storage.objects for select to authenticate
 revoke all on function public.pyq_index()                                   from public, anon;
 revoke all on function public.pyq_paper_questions(uuid)                     from public, anon;
 revoke all on function public.pyq_paper_answers(uuid)                       from public, anon;
+revoke all on function public.pyq_reveal_answer(uuid, uuid)                 from public, anon;
 revoke all on function public.pyq_create_paper(text, text, jsonb, bigint, uuid[]) from public, anon;
 revoke all on function public.pyq_figure_visible(text)                      from public, anon;
 revoke all on function public.cbt_papers_guard()                            from public, anon, authenticated;
@@ -359,6 +475,7 @@ revoke all on function public.cbt_papers_guard()                            from
 grant execute on function public.pyq_index()                                   to authenticated;
 grant execute on function public.pyq_paper_questions(uuid)                     to authenticated;
 grant execute on function public.pyq_paper_answers(uuid)                       to authenticated;
+grant execute on function public.pyq_reveal_answer(uuid, uuid)                 to authenticated;
 grant execute on function public.pyq_create_paper(text, text, jsonb, bigint, uuid[]) to authenticated;
 grant execute on function public.pyq_figure_visible(text)                      to authenticated;
 

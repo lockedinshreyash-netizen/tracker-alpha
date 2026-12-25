@@ -13,11 +13,14 @@ import { ErrorEntry, ErrorReason, MockTest, MockVerdict } from '../types';
 import { OPTION_LETTERS, REASONS, REASON_ORDER } from '../mocks/model';
 import { generateId } from '../utils';
 import { Overlay, btn, pct, subjectDot, tokens } from '../mocks/ui';
-import { BankQuestion, CbtPaper, CbtSubject, Resp, modeOf } from './types';
-import { ChapterLine, EMPTY_RESP, Outcome, buildErrors, buildMock, chapterLines, clock, outcomeOf, scorePaper } from './score';
+import { BankQuestion, CbtPaper, CbtSubject, Marking, Resp, markingOf, modeOf } from './types';
+import { ChapterLine, EMPTY_RESP, Outcome, answerText, buildErrors, buildMock, chapterLines, clock, isRightOption, marksFor, outcomeOf, scorePaper } from './score';
 import Tex, { LooseFigures } from './Tex';
 import SolutionLink from './SolutionLink';
-import { NTA_CREDIT, shiftLabel } from './generate';
+import { shiftLabel } from './generate';
+import Credits from './Credits';
+import { answerNote } from './sources';
+import { timedOut } from './cap';
 
 interface Props {
   paper: CbtPaper;
@@ -29,9 +32,11 @@ interface Props {
   /** Absent when the paper is already in Mocks: the screen is then read-only. */
   onSave?: (mock: MockTest, errors: ErrorEntry[]) => void;
   onClose: () => void;
+  /** Sit the questions that ran out of time again, with no cap. */
+  onRetry?: (questionIds: string[]) => void;
 }
 
-interface Row { id: string; q: BankQuestion | undefined; subject: CbtSubject; n: number; r: Resp; outcome: Outcome }
+interface Row { id: string; q: BankQuestion | undefined; subject: CbtSubject; n: number; r: Resp; outcome: Outcome; marking: Marking }
 
 const VERDICT_NEXT: Record<string, MockVerdict | null> = { strong: 'okay', okay: 'weak', weak: null, none: 'strong' };
 const verdictTone = (v: MockVerdict | null, dark: boolean) =>
@@ -40,18 +45,13 @@ const verdictTone = (v: MockVerdict | null, dark: boolean) =>
       : v === 'okay' ? (dark ? 'bg-white/[0.05] text-zinc-300 border-white/[0.08]' : 'bg-zinc-100 text-zinc-700 border-zinc-200')
         : dark ? 'border-dashed border-white/[0.12] text-zinc-500' : 'border-dashed border-zinc-300 text-zinc-400';
 
-const answerText = (q: BankQuestion | undefined, a: number | string | null): string =>
-  a === null ? '—' : q?.kind === 'mcq' && typeof a === 'number' ? OPTION_LETTERS[a] : String(a);
-const correctText = (q: BankQuestion | undefined): string =>
-  !q?.answer ? '—' : 'option' in q.answer ? OPTION_LETTERS[q.answer.option] : String(q.answer.value);
-
-/** Only a question with a chapter can become a notebook entry (the notebook files by chapter). */
-const canKeep = (q: BankQuestion | undefined): boolean => !!q?.chapter && !!q.classId && !!q.answer;
+/** Only a question with a chapter and one right answer can become a notebook entry (it files by chapter and holds one correct option). */
+const canKeep = (q: BankQuestion | undefined): boolean => !!q?.chapter && !!q.classId && !!q.answer && !('options' in q.answer);
 /** "2 Apr 2026 · Shift 1" for an NTA question, "2023 · Shift 2" for the student's own. */
 const whenOf = (q: BankQuestion): string | null =>
-  q.sourceId === 'pyq' && q.shift ? shiftLabel(q.shift) : q.year ? `${q.year}${q.shift ? ` · ${q.shift}` : ''}` : null;
+  q.label ? q.label : q.sourceId === 'pyq' && q.shift ? shiftLabel(q.shift) : q.year ? `${q.year}${q.shift ? ` · ${q.shift}` : ''}` : null;
 
-const PaperReview: React.FC<Props> = ({ paper, questions, dark, tests, errors, today, onSave, onClose }) => {
+const PaperReview: React.FC<Props> = ({ paper, questions, dark, tests, errors, today, onSave, onClose, onRetry }) => {
   const t = tokens(dark);
   const readOnly = !onSave;
   // Practice goes to the notebook only: no mock, so no chapter verdicts for the trends.
@@ -61,11 +61,12 @@ const PaperReview: React.FC<Props> = ({ paper, questions, dark, tests, errors, t
     const out: Row[] = [];
     const n = new Map<CbtSubject, number>();
     paper.blueprint.sections.forEach(sec => sec.ids.forEach(id => {
+      const marking = markingOf(paper.blueprint, sec);
       const k = (n.get(sec.subject) ?? 0) + 1;
       n.set(sec.subject, k);
       const q = questions.get(id);
       const r = paper.responses[id] ?? EMPTY_RESP;
-      out.push({ id, q, subject: sec.subject, n: k, r, outcome: q ? outcomeOf(q, r) : 'skipped' });
+      out.push({ id, q, subject: sec.subject, n: k, r, outcome: q ? outcomeOf(q, r) : 'skipped', marking });
     }));
     return out;
   }, [paper, questions]);
@@ -75,11 +76,13 @@ const PaperReview: React.FC<Props> = ({ paper, questions, dark, tests, errors, t
   const [verdicts, setVerdicts] = useState<Record<string, MockVerdict | null>>(() => Object.fromEntries(lines.map(l => [l.key, l.verdict])));
   const [reasons, setReasons] = useState<Record<string, ErrorReason>>({});
   const [include, setInclude] = useState<Record<string, boolean>>(() => Object.fromEntries(rows.filter(r => r.outcome === 'wrong' && canKeep(r.q)).map(r => [r.id, true])));
-  const [tab, setTab] = useState<Outcome>(rows.some(r => r.outcome === 'wrong') ? 'wrong' : 'skipped');
+  const [tab, setTab] = useState<Exclude<Outcome, 'partial'>>(rows.some(r => r.outcome === 'wrong' || r.outcome === 'partial') ? 'wrong' : 'skipped');
   const [open, setOpen] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const wrong = rows.filter(r => r.outcome === 'wrong');
+  // A partly right one lost marks too, so it is gone through with the wrong ones.
+  const wrong = rows.filter(r => r.outcome === 'wrong' || r.outcome === 'partial');
+  const partly = wrong.filter(r => r.outcome === 'partial').length;
   const skipped = rows.filter(r => r.outcome === 'skipped');
   const right = rows.filter(r => r.outcome === 'right');
   const shown = tab === 'wrong' ? wrong : tab === 'skipped' ? skipped : right;
@@ -87,8 +90,10 @@ const PaperReview: React.FC<Props> = ({ paper, questions, dark, tests, errors, t
   const accuracy = attempted ? (right.length / attempted) * 100 : null;
   const timeUsed = rows.reduce((a, r) => a + r.r.t, 0);
   const slowest = [...rows].filter(r => r.r.t > 0).sort((a, b) => b.r.t - a.r.t).slice(0, 3);
+  const late = useMemo(() => new Set(timedOut(paper.blueprint, paper.responses)), [paper]);
+  const lateBlank = skipped.filter(r => late.has(r.id)).length;
   const untagged = rows.filter(r => include[r.id] && !reasons[r.id]).length;
-  const negatives = wrong.length * Math.abs(paper.blueprint.marking.wrong);
+  const negatives = wrong.reduce((a, r) => a + (r.outcome === 'wrong' ? Math.abs(r.marking.wrong) : 0), 0);
 
   const save = (withNotebook: boolean) => {
     if (!onSave || saving) return;
@@ -104,9 +109,9 @@ const PaperReview: React.FC<Props> = ({ paper, questions, dark, tests, errors, t
     onSave(mock, entries);
   };
 
-  const outcomeBadge = (o: Outcome) => (
-    <span className={`text-[10px] font-bold uppercase tracking-[0.06em] ${o === 'right' ? (dark ? 'text-emerald-400' : 'text-emerald-600') : o === 'wrong' ? (dark ? 'text-rose-400' : 'text-rose-600') : t.muted}`}>
-      {o === 'right' ? 'Right' : o === 'wrong' ? `Wrong · ${paper.blueprint.marking.wrong}` : 'Skipped'}
+  const outcomeBadge = ({ outcome: o, r, marking }: Row) => (
+    <span className={`text-[10px] font-bold uppercase tracking-[0.06em] ${o === 'right' ? (dark ? 'text-emerald-400' : 'text-emerald-600') : o === 'wrong' ? (dark ? 'text-rose-400' : 'text-rose-600') : o === 'partial' ? 'text-amber-500' : t.muted}`}>
+      {o === 'right' ? 'Right' : o === 'wrong' ? `Wrong${marking.wrong ? ` · ${marking.wrong}` : ''}` : o === 'partial' ? `Partly right · ${marksFor(o, r, marking)} of ${marking.right}` : 'Skipped'}
     </span>
   );
 
@@ -122,20 +127,21 @@ const PaperReview: React.FC<Props> = ({ paper, questions, dark, tests, errors, t
           {!readOnly && include[row.id] && (
             <span className={`text-[10px] font-bold ${reasons[row.id] ? (dark ? 'text-emerald-400' : 'text-emerald-600') : 'text-amber-500'}`}>{reasons[row.id] ? REASONS[reasons[row.id]].label : 'Why?'}</span>
           )}
+          {late.has(row.id) && <span className="text-[10px] font-bold text-amber-500 shrink-0">Time ran out</span>}
           <span className={`text-[11px] tabular-nums w-12 text-right ${t.faint}`}>{clock(r.t)}</span>
         </button>
         {isOpen && q && (
           <div className="px-5 pb-5 pl-[38px] mk-fade">
-            <div className="flex items-center gap-2 mb-2">{outcomeBadge(row.outcome)}{whenOf(q) && <span className={`text-[11px] ${t.faint}`}>{whenOf(q)}</span>}</div>
+            <div className="flex items-center gap-2 mb-2">{outcomeBadge(row)}{whenOf(q) && <span className={`text-[11px] ${t.faint}`}>{whenOf(q)}</span>}</div>
             <div className={`text-[15px] leading-relaxed ${t.heading}`}>
               <Tex text={q.body} figures={q.figures} />
               <LooseFigures body={q.body} options={q.options} figures={q.figures} />
             </div>
-            {q.kind === 'mcq' && q.options ? (
+            {q.kind !== 'numerical' && q.options ? (
               <div className="grid sm:grid-cols-2 gap-2 mt-4">
                 {q.options.map((o, i) => {
-                  const isRight = !!q.answer && 'option' in q.answer && q.answer.option === i;
-                  const isMine = r.a === i && row.outcome !== 'skipped';
+                  const isRight = isRightOption(q.answer, i);
+                  const isMine = (Array.isArray(r.a) ? r.a.includes(i) : r.a === i) && row.outcome !== 'skipped';
                   return (
                     <div key={i} className={`flex items-start gap-2.5 px-3 py-2 rounded-lg border text-[13px] ${isRight
                       ? dark ? 'border-emerald-400/50 bg-emerald-400/10' : 'border-emerald-300 bg-emerald-50'
@@ -150,15 +156,16 @@ const PaperReview: React.FC<Props> = ({ paper, questions, dark, tests, errors, t
               </div>
             ) : (
               <p className={`text-[13px] mt-4 ${t.body}`}>
-                Correct: <b className={dark ? 'text-emerald-300' : 'text-emerald-700'}>{correctText(q)}</b>
-                {row.outcome !== 'skipped' && <> · Yours: <b className={row.outcome === 'right' ? '' : dark ? 'text-rose-300' : 'text-rose-700'}>{answerText(q, r.a)}</b></>}
+                Correct: <b className={dark ? 'text-emerald-300' : 'text-emerald-700'}>{answerText(q.answer)}</b>
+                {row.outcome !== 'skipped' && <> · Yours: <b className={row.outcome === 'right' ? '' : dark ? 'text-rose-300' : 'text-rose-700'}>{answerText(r.a)}</b></>}
               </p>
             )}
 
+            {answerNote(q) && <p className={`text-[11px] mt-3 ${t.faint}`}>{answerNote(q)}</p>}
             <SolutionLink q={q} dark={dark} className="mt-4" />
 
             {!readOnly && row.outcome !== 'right' && !canKeep(q) && (
-              <p className={`mt-5 pt-4 border-t text-[12px] ${t.rule} ${t.muted}`}>No chapter tag, so it can’t go in the error notebook.</p>
+              <p className={`mt-5 pt-4 border-t text-[12px] ${t.rule} ${t.muted}`}>{q.kind === 'multi' ? 'Questions with more than one right answer can’t go in the error notebook yet.' : 'No chapter tag, so it can’t go in the error notebook.'}</p>
             )}
             {!readOnly && row.outcome !== 'right' && canKeep(q) && (
               <div className={`mt-5 pt-4 border-t ${t.rule}`}>
@@ -224,9 +231,9 @@ const PaperReview: React.FC<Props> = ({ paper, questions, dark, tests, errors, t
                 {score.marks}<span className={`text-[28px] md:text-[34px] ${t.faint}`}> / {score.max}</span>
               </p>
               <p className={`text-[13px] mt-2 ${t.body}`}>
-                {right.length} right · {wrong.length} wrong (−{negatives}) · {skipped.length} left · accuracy {pct(accuracy)} · {clock(timeUsed)} used
+                {right.length} right · {wrong.length - partly} wrong{negatives > 0 && ` (−${negatives})`}{partly > 0 && ` · ${partly} partly right`} · {skipped.length} left · accuracy {pct(accuracy)} · {clock(timeUsed)} used
               </p>
-              {paper.bank === 'pyq' && <p className={`text-[11px] mt-1.5 ${t.faint}`}>{NTA_CREDIT}</p>}
+              {paper.bank === 'pyq' && <Credits questions={rows.map(r => r.q)} className={`text-[11px] mt-1.5 ${t.faint}`} />}
               <div className="mt-5 space-y-2">
                 {score.subjects.map(s => (
                   <div key={s.subject} className="flex items-center gap-3">
@@ -234,21 +241,34 @@ const PaperReview: React.FC<Props> = ({ paper, questions, dark, tests, errors, t
                     <div className={`flex-1 h-1.5 rounded-full overflow-hidden ${dark ? 'bg-white/[0.06]' : 'bg-zinc-100'}`}>
                       <div className="h-full rounded-full mk-grow-x" style={{ width: `${Math.max(1, Math.min(100, (Math.max(0, s.marks) / s.max) * 100))}%`, background: subjectDot(s.subject) }} />
                     </div>
-                    <span className={`w-28 text-right text-[11px] tabular-nums ${t.muted}`}>{s.marks}/{s.max} · {s.correct}✓ {s.incorrect}✕</span>
+                    <span className={`w-28 text-right text-[11px] tabular-nums ${t.muted}`}>{s.marks}/{s.max} · {s.correct}✓ {s.incorrect + (s.partial ?? 0)}✕</span>
                   </div>
                 ))}
               </div>
             </div>
+
+            {paper.blueprint.capSecs !== undefined && (
+              <div className={`rounded-xl border p-5 flex flex-wrap items-center gap-4 ${t.card}`}>
+                <div className="flex-1 min-w-[200px]">
+                  <p className={`text-[10px] font-bold uppercase tracking-[0.06em] ${t.muted}`}>Time cap</p>
+                  <p className={`text-[14px] font-bold mt-1.5 ${t.heading}`}>{late.size ? `Time ran out on ${late.size} of ${rows.length}.` : 'You beat the clock on every question.'}</p>
+                  {(lateBlank > 0 || skipped.length > lateBlank) && (
+                    <p className={`text-[12px] mt-1 ${t.muted}`}>Left blank: {lateBlank} by the clock, {skipped.length - lateBlank} by you.</p>
+                  )}
+                </div>
+                {late.size > 0 && onRetry && <button onClick={() => onRetry([...late])} className={`${btn} px-5 py-3 ${t.ghost}`}>Retry {late.size === 1 ? 'it' : `all ${late.size}`}, no clock</button>}
+              </div>
+            )}
 
             {slowest.length > 0 && (
               <div className={`rounded-xl border p-5 ${t.card}`}>
                 <p className={`text-[10px] font-bold uppercase tracking-[0.06em] ${t.muted}`}>Where the time went</p>
                 <div className="mt-3 space-y-1.5">
                   {slowest.map(r => (
-                    <button key={r.id} type="button" onClick={() => { setTab(r.outcome); setOpen(r.id); }} className={`w-full flex items-center gap-3 text-left text-[12px] ${t.body}`}>
+                    <button key={r.id} type="button" onClick={() => { setTab(r.outcome === 'partial' ? 'wrong' : r.outcome); setOpen(r.id); }} className={`w-full flex items-center gap-3 text-left text-[12px] ${t.body}`}>
                       <span className="w-1.5 h-1.5 rounded-full" style={{ background: subjectDot(r.subject) }} />
                       <span className="flex-1 truncate">{r.subject} Q{r.n} · {r.q?.chapter ?? '—'}</span>
-                      {outcomeBadge(r.outcome)}
+                      {outcomeBadge(r)}
                       <span className="tabular-nums w-12 text-right">{clock(r.r.t)}</span>
                     </button>
                   ))}
@@ -259,9 +279,9 @@ const PaperReview: React.FC<Props> = ({ paper, questions, dark, tests, errors, t
             {/* Questions */}
             <div className={`rounded-xl border overflow-hidden ${t.card}`}>
               <div className={`flex gap-1 px-3 pt-3 border-b ${t.rule}`}>
-                {([['wrong', wrong.length], ['skipped', skipped.length], ['right', right.length]] as [Outcome, number][]).map(([k, n]) => (
+                {([['wrong', wrong.length], ['skipped', skipped.length], ['right', right.length]] as ['wrong' | 'skipped' | 'right', number][]).map(([k, n]) => (
                   <button key={k} onClick={() => { setTab(k); setOpen(null); }} className={`px-3 py-2.5 text-[12px] font-bold border-b-2 -mb-px ${tab === k ? (dark ? 'border-white text-white' : 'border-zinc-900 text-zinc-900') : `border-transparent ${t.muted}`}`}>
-                    {k === 'wrong' ? 'Wrong' : k === 'skipped' ? 'Skipped' : 'Right'} <span className="opacity-60">{n}</span>
+                    {k === 'wrong' ? (partly ? 'Lost marks' : 'Wrong') : k === 'skipped' ? 'Skipped' : 'Right'} <span className="opacity-60">{n}</span>
                   </button>
                 ))}
               </div>

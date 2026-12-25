@@ -20,7 +20,7 @@ const words = (q: BankQuestion): string => {
 };
 
 export const solutionQuery = (q: BankQuestion): string => {
-  const paper = q.sourceId === 'pyq' && q.shift ? `JEE Main ${shiftLabel(q.shift).replace(' · ', ' ')}` : q.year ? `JEE Main ${q.year}` : 'JEE Main';
+  const paper = q.sourceId === 'pyq' && q.shift ? `JEE Main ${shiftLabel(q.shift).replace(' · ', ' ')}` : q.label ? q.label.replace(' · ', ' ') : q.year ? `JEE Main ${q.year}` : 'JEE Main';
   const w = words(q);
   return w.length >= 30 ? `${paper} ${w}` : `${paper} ${q.subject} question ${q.number ?? ''} solution`.replace(/\s+/g, ' ').trim();
 };

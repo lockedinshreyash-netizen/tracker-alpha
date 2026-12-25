@@ -6,12 +6,13 @@
 
 import { Subject } from '../types';
 
-export type QKind = 'mcq' | 'numerical';
+/** `multi`: one or more of four options are right (JEE Advanced). Shared bank only. */
+export type QKind = 'mcq' | 'multi' | 'numerical';
 export type QStatus = 'needs_review' | 'ready' | 'ungraded' | 'rejected';
 export type CbtSubject = Exclude<Subject, 'General'>;
 
-/** {option} for an MCQ, {value} for a numerical. */
-export type QAnswer = { option: 0 | 1 | 2 | 3 } | { value: number };
+/** {option} for an MCQ, {options} for a multi-correct, {value} for a numerical. */
+export type QAnswer = { option: 0 | 1 | 2 | 3 } | { options: number[] } | { value: number };
 
 export interface BankQuestion {
   id: string;
@@ -37,6 +38,11 @@ export interface BankQuestion {
   textHash: string;
   /** Shared bank: words to search the web with for a solution. Arrives with the answers, never before. */
   searchText?: string | null;
+  /** Shared bank: which set it came from (absent: NTA), and what to call the paper when it has no NTA shift. */
+  source?: string;
+  label?: string | null;
+  /** Shared bank: the exams whose mocks it suits ('mains', 'bitsat', 'mhtcet', 'advanced'). */
+  exams?: string[];
 }
 
 export interface BankSource {
@@ -50,16 +56,29 @@ export interface BankSource {
 
 /* ── Papers ── */
 
-export type PaperKind = 'full' | 'subject' | 'chapters' | 'shift';
+export type PaperKind = 'full' | 'subject' | 'chapters' | 'shift' | 'style' | 'custom';
+
+/** The exams the shared bank holds real questions of. */
+export type MixExam = 'mains' | 'advanced';
+
+/** A mock in another exam's pattern (styles.ts). */
+export type StyleId = 'bitsat' | 'mhtcet' | 'advanced';
 
 export interface ChapterRef { classId: 11 | 12; subject: CbtSubject; chapter: string }
 
 export type PaperSpec =
-  | { kind: 'full' }
-  | { kind: 'subject'; subject: CbtSubject }
-  | { kind: 'chapters'; chapters: ChapterRef[]; count: number }
+  /** `count` absent: NTA's own size (75, or 25 for a subject). Set by practice. */
+  | { kind: 'full'; count?: number }
+  | { kind: 'subject'; subject: CbtSubject; count?: number }
+  | { kind: 'chapters'; chapters: ChapterRef[]; count: number; /** The questions that ran out of time in another paper, again with no cap. */ retry?: true }
   /** A real NTA paper (`2026-0402-S1`), sat as it was set. Shared bank only. */
-  | { kind: 'shift'; paper: string };
+  | { kind: 'shift'; paper: string }
+  | { kind: 'style'; style: StyleId }
+  /** The student's own test: so many from each exam, on these subjects, or on these chapters if any are named. */
+  | { kind: 'custom'; mix: Record<MixExam, number>; subjects: CbtSubject[]; chapters: ChapterRef[] };
+
+/** `partial`: a multi-correct with some right options and no wrong one earns 1 mark for each. */
+export interface Marking { right: number; wrong: number; partial?: true }
 
 export interface Section {
   subject: CbtSubject;
@@ -67,10 +86,17 @@ export interface Section {
   /** What the blueprint asked for; `ids.length` is what the bank could give. */
   want: number;
   ids: string[];
+  /** Custom tests: the exam these questions are from. */
+  from?: MixExam;
+  /** This section's own marking; absent means the paper's. */
+  marking?: Marking;
 }
 
-/** `mock`: answers after the paper, against the clock. `practice`: check each answer as you go, no time limit. */
+/** `mock`: answers after the paper, against the clock. `practice`: any size, no overall clock, answers when finished. */
 export type PaperMode = 'mock' | 'practice';
+
+/** Seconds a question: the same for all, or by subject. */
+export type Cap = number | Partial<Record<CbtSubject, number>>;
 
 export interface Blueprint {
   exam: 'mains';
@@ -78,7 +104,11 @@ export interface Blueprint {
   mode?: PaperMode;
   spec: PaperSpec;
   durationMins: number;
-  marking: { right: number; wrong: number };
+  /** Seconds allowed on each question; absent means no cap. Either mode. See cap.ts. */
+  capSecs?: Cap;
+  marking: Marking;
+  /** Timed halves (MHT CET): each opens when the one before it ends. */
+  parts?: { subjects: CbtSubject[]; mins: number }[];
   sections: Section[];
   /** What the generator had to bend to build this paper. Shown before it starts. */
   notes: string[];
@@ -88,8 +118,8 @@ export interface Blueprint {
 export type RespStatus = 'nv' | 'na' | 'ans' | 'mr' | 'amr';
 
 export interface Resp {
-  /** The *saved* answer: an option index, or the typed number as a string. */
-  a: number | string | null;
+  /** The *saved* answer: an option index, the picked indexes in order (multi), or the typed number as a string. */
+  a: number | string | number[] | null;
   s: RespStatus;
   /** Milliseconds spent on the question, across every visit. */
   t: number;
@@ -103,6 +133,8 @@ export interface SubjectScore {
   max: number;
   correct: number;
   incorrect: number;
+  /** Multi-corrects with some of the marks. */
+  partial?: number;
   unattempted: number;
 }
 
@@ -132,5 +164,7 @@ export interface CbtPaper {
   mockId: string | null;
   createdAt: string;
 }
+
+export const markingOf = (b: Blueprint, s: Section): Marking => s.marking ?? b.marking;
 
 export const modeOf = (p: { blueprint: Blueprint }): PaperMode => p.blueprint.mode ?? 'mock';

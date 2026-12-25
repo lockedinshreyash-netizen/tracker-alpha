@@ -1,14 +1,16 @@
 /* ── NTA papers: the home ──
    What the Question bank is once the cover has been seen. One thing first:
-   the paper to sit next (or the one to finish). Then three ways to build
-   your own, every real shift with your score on the ones you've sat, and
+   the paper to sit next (or the one to finish). Then practice and three ways
+   to build your own, every real shift with your score on the ones you've sat, and
    your recent papers. Zero logic beyond formatting: BankView decides what
    is next and what each tap does, like the other zero-logic containers. */
 
-import React from 'react';
+import React, { useState } from 'react';
 import { subjectDot } from '../mocks/ui';
-import { BankQuestion, CbtPaper, CbtSubject, PaperMode, modeOf } from './types';
-import { NTA_CREDIT, RealShift, realShifts, shiftLabel } from './generate';
+import { BankQuestion, CbtPaper, CbtSubject, PaperMode, StyleId, modeOf } from './types';
+import { RealShift, realShifts, shiftLabel } from './generate';
+import { STYLES } from './styles';
+import Credits from './Credits';
 import { glowVars } from './PyqCover';
 import './pyq.css';
 
@@ -32,7 +34,10 @@ export const shiftCards = (index: BankQuestion[], papers: CbtPaper[]): ShiftCard
     return { ...s, label, day: label.split(' · ')[0].replace(/ \d{4}$/, ''), shift: Number(s.paper.slice(-1)), sat };
   });
 
-type BuildKind = 'full' | 'subject' | 'chapters';
+type BuildKind = 'practice' | 'full' | 'subject' | 'chapters';
+
+/** Years shown before "Older papers". */
+const YEARS_OPEN = 2;
 
 interface Props {
   dark: boolean;
@@ -52,6 +57,15 @@ interface Props {
   onShift: (card: ShiftCard, mode?: PaperMode) => void;
   onOpen: (paper: CbtPaper) => void;
   onBuild: (kind: BuildKind) => void;
+  /** Set a real paper up with a time cap per question. */
+  onCap: (card: ShiftCard) => void;
+  /** Other exams' patterns the bank can fill. */
+  styles?: StyleId[];
+  onStyle?: (id: StyleId) => void;
+  /** Build a test that mixes exams. */
+  onCustom?: () => void;
+  /** The bank, for its credits. */
+  index?: BankQuestion[];
 }
 
 const SUBJECTS: CbtSubject[] = ['Maths', 'Physics', 'Chemistry'];
@@ -69,9 +83,11 @@ const left = (p: CbtPaper, now: number): string => {
 
 const when = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 
-const Icon = ({ kind }: { kind: BuildKind }) => (
+const Icon = ({ kind }: { kind: BuildKind | 'custom' }) => (
   <svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {kind === 'practice' && <><circle cx="13" cy="14.5" r="8" /><path d="M13 10.5v4l2.5 1.5M10.5 3.5h5" /></>}
     {kind === 'full' && <><rect x="5" y="4" width="16" height="18" rx="3" /><path d="M9 9.5h8M9 13h8M9 16.5h5" /></>}
+    {kind === 'custom' && <><path d="M5 8h9M19 8h2M5 18h2M12 18h9" /><circle cx="16.5" cy="8" r="2.5" /><circle cx="9.5" cy="18" r="2.5" /></>}
     {kind === 'subject' && <><circle cx="13" cy="13" r="8.5" /><path d="M13 4.5v17M4.5 13h17" opacity=".5" /></>}
     {kind === 'chapters' && <path d="M8 4h10a1 1 0 0 1 1 1v17l-6-4-6 4V5a1 1 0 0 1 1-1Z" />}
   </svg>
@@ -81,12 +97,13 @@ const Chevron = () => (
   <svg className="pq-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
 );
 
-export default function PyqHome({ dark, loading, questions, shifts, next, resume, history, reviewDue, busy, now, onShift, onOpen, onBuild }: Props) {
+export default function PyqHome({ dark, loading, questions, shifts, next, resume, history, reviewDue, busy, now, onShift, onOpen, onBuild, onCap, styles = [], onStyle, onCustom, index = [] }: Props) {
+  const [older, setOlder] = useState(false);
   if (loading) {
     return (
       <div className="pq pq-home" data-dark={dark || undefined} aria-busy="true">
         <div className="pq-skel" />
-        <div className="pq-tiles">{[0, 1, 2].map(i => <div key={i} className="pq-skel" style={{ height: 120, borderRadius: 18 }} />)}</div>
+        <div className="pq-tiles">{[0, 1, 2, 3].map(i => <div key={i} className="pq-skel" style={{ height: 120, borderRadius: 18 }} />)}</div>
       </div>
     );
   }
@@ -108,7 +125,7 @@ export default function PyqHome({ dark, loading, questions, shifts, next, resume
       <div>
         <p className="pq-kicker"><i />Up next · Real paper</p>
         <h2>{next.label.split(' · ')[0]}</h2>
-        <p>Shift {next.shift} · {next.count} questions · 3 hours. Exactly as NTA set it.</p>
+        <p>Shift {next.shift} · {next.count} questions · 3 hours. {next.asSet ? 'Exactly as NTA set it.' : 'NTA’s questions, cut to today’s pattern.'}</p>
         <div className="pq-dots">{SUBJECTS.map(s => <span key={s}><i style={{ background: subjectDot(s) }} />{s}</span>)}</div>
       </div>
       <div className="pq-actions">
@@ -118,6 +135,7 @@ export default function PyqHome({ dark, loading, questions, shifts, next, resume
         <button type="button" className="pq-link" disabled={!!busy} onClick={() => onShift(next, 'practice')}>
           {busy === `${next.paper}:practice` ? 'Getting it ready…' : 'Practise it instead'}
         </button>
+        <button type="button" className="pq-link" disabled={!!busy} onClick={() => onCap(next)}>Add a time cap</button>
       </div>
     </section>
   ) : (
@@ -138,6 +156,9 @@ export default function PyqHome({ dark, loading, questions, shifts, next, resume
       <section className="pq-section pq-rise" style={{ animationDelay: '60ms' }}>
         <h3>Build your own</h3>
         <div className="pq-tiles">
+          <button type="button" className="pq-tile" onClick={() => onBuild('practice')}>
+            <Icon kind="practice" /><b>Practice</b><span>Pick how many, which topics, and a time cap if you want one.</span>
+          </button>
           <button type="button" className="pq-tile" onClick={() => onBuild('full')}>
             <Icon kind="full" /><b>Mixed paper</b><span>75 questions from every shift. 3 hours.</span>
           </button>
@@ -150,10 +171,28 @@ export default function PyqHome({ dark, loading, questions, shifts, next, resume
         </div>
       </section>
 
+      {styles.length > 0 && (
+        <section className="pq-section pq-rise" style={{ animationDelay: '90ms' }}>
+          <h3>Across exams</h3>
+          <div className={`pq-tiles${styles.length + (onCustom ? 1 : 0) === 3 ? ' pq-tiles-3' : ''}`}>
+            {onCustom && (
+              <button type="button" className="pq-tile" onClick={onCustom}>
+                <Icon kind="custom" /><b>Custom test</b><span>Mix JEE Main and Advanced. You pick how many of each.</span>
+              </button>
+            )}
+            {styles.map(id => (
+              <button key={id} type="button" className="pq-tile" onClick={() => onStyle?.(id)}>
+                <Icon kind="full" /><b>{STYLES[id].name}</b><span>{STYLES[id].blurb}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
       {shifts.length > 0 && (
         <section className="pq-section pq-rise" style={{ animationDelay: '120ms' }}>
           <h3>Real papers <small>{shifts.filter(s => s.sat?.submittedAt).length} of {shifts.length} sat</small></h3>
-          {years.map(y => (
+          {(older ? years : years.slice(0, YEARS_OPEN)).map(y => (
             <div key={y} className="pq-year">
               <p>{y}</p>
               <div className="pq-shifts">
@@ -180,6 +219,11 @@ export default function PyqHome({ dark, loading, questions, shifts, next, resume
               </div>
             </div>
           ))}
+          {!older && years.length > YEARS_OPEN && (
+            <button type="button" className="pq-link" style={{ marginTop: 14 }} onClick={() => setOlder(true)}>
+              Older papers, {years[years.length - 1]} to {years[YEARS_OPEN]} ({shifts.filter(s => !years.slice(0, YEARS_OPEN).includes(s.year)).length})
+            </button>
+          )}
         </section>
       )}
 
@@ -203,7 +247,7 @@ export default function PyqHome({ dark, loading, questions, shifts, next, resume
         </section>
       )}
 
-      <p className="pq-credit" style={{ marginTop: 0 }}>{NTA_CREDIT}</p>
+      <Credits questions={index} className="pq-credit pq-credit-end" />
     </div>
   );
 }
