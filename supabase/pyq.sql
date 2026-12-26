@@ -21,7 +21,7 @@
 --   pyq_create_paper(…)       a sitting, at most 150 questions, 1,080 a day, kept for good
 --   pyq_paper_questions(id)   the images of their own paper's questions
 --   pyq_paper_answers(id)     the answers, only once that paper is submitted
---   pyq_reveal_answer(id, q)  one answer, only in a practice paper with a time cap
+--   pyq_reveal_answer(id, q)  one answer, only in a practice paper
 -- and figures are signed only for questions in a paper they own.
 
 
@@ -350,9 +350,10 @@ end;
 $$;
 
 
--- One answer before the paper is submitted, for a question whose time ran out.
--- Practice with a time cap only, never a mock. It opens nothing new: a practice
--- paper's owner can submit it at any moment and read every answer.
+-- One answer before the paper is submitted: "Check answer" in practice, or a
+-- question whose time ran out. Never a mock. It opens nothing new: a practice
+-- paper's owner can submit it at any moment and read every answer, and the
+-- daily question limit counts the paper either way.
 create or replace function public.pyq_reveal_answer(p_paper uuid, p_question uuid)
 returns jsonb
 language plpgsql
@@ -369,7 +370,7 @@ begin
   select q.answer into found_answer
     from public.cbt_papers c join public.pyq_questions q on q.id = p_question
     where c.id = p_paper and c.user_id = auth.uid() and c.bank = 'pyq'
-      and c.blueprint ->> 'mode' = 'practice' and c.blueprint ? 'capSecs'
+      and c.blueprint ->> 'mode' = 'practice'
       and p_question = any (c.question_ids);
   if found_answer is null then
     raise exception 'answers come after you submit' using errcode = 'P0002';

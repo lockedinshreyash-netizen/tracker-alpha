@@ -18,12 +18,13 @@ import { pushToast } from '../notify/toastBus';
 import { isCleared, OPTION_LETTERS } from '../mocks/model';
 import { leaks, takenMocks, topLeaks } from '../mocks/insights';
 import { Card, Eyebrow, Segmented, btn, subjectDot, tokens } from '../mocks/ui';
-import { BankQuestion, BankSource, CbtPaper, CbtSubject, PaperBank, PaperMode, PaperSpec, QAnswer, Resp, StyleId, modeOf } from './types';
+import { BankQuestion, BankSource, Cap, CbtPaper, CbtSubject, PaperBank, PaperMode, PaperSpec, QAnswer, Resp, StyleId, modeOf } from './types';
 import {
   createPaper, createPyqPaper, deletePaper, deleteSource, fetchPaperAnswers, fetchPaperQuestions, fetchPapers,
   fetchPyqIndex, fetchQuestions, fetchSources, lastSeenFrom, savePaperProgress, updateQuestion, withAnswers, revealAnswer,
 } from './api';
 import { generatePaper, JEE_MAIN, newSeed, paperTitle } from './generate';
+import { chooseCap } from './cap';
 import { scorePaper } from './score';
 import { STYLE_IDS, styleReady } from './styles';
 import { importBundle, parseBundle, ParsedBundle } from './bundle';
@@ -197,7 +198,7 @@ const BankView: React.FC<Props> = ({ userId, bank = 'private', tests, errors, pr
   const fillPyq = async (paper: CbtPaper): Promise<Map<string, BankQuestion>> => {
     const qs = await fetchPaperQuestions(paper.id);
     if (!paper.submittedAt) return merge(qs);
-    await savePaperProgress(paper.id, { responses: paper.responses, startedAt: paper.startedAt ?? undefined, usedMs: paper.usedMs ?? undefined, submittedAt: paper.submittedAt });
+    await savePaperProgress(paper.id, { responses: paper.responses, startedAt: paper.startedAt ?? undefined, usedMs: paper.usedMs ?? undefined, cap: paper.capChoice, submittedAt: paper.submittedAt });
     return merge(withAnswers(qs, await fetchPaperAnswers(paper.id)));
   };
   const [opening, setOpening] = useState<string | null>(null);
@@ -315,17 +316,19 @@ const BankView: React.FC<Props> = ({ userId, bank = 'private', tests, errors, pr
 
   // Stable per paper, so the exam's save timer is not re-armed on every render here.
   const activeId = active?.paper.id;
-  const onProgress = useMemo(() => (responses: Record<string, Resp>, startedAt: string, usedMs: number) => {
+  const onProgress = useMemo(() => (responses: Record<string, Resp>, startedAt: string, usedMs: number, cap?: Cap | null) => {
     if (!activeId) return;
-    savePaperProgress(activeId, { responses, startedAt, usedMs }).catch(() => { /* the local copy holds it; the next save retries */ });
+    savePaperProgress(activeId, { responses, startedAt, usedMs, cap }).catch(() => { /* the local copy holds it; the next save retries */ });
   }, [activeId]);
 
-  const onSubmit = async (paper: CbtPaper, responses: Record<string, Resp>, startedAt: string, usedMs: number) => {
+  const onSubmit = async (built: CbtPaper, responses: Record<string, Resp>, startedAt: string, usedMs: number, cap?: Cap | null) => {
+    const chosen = { capChoice: cap, blueprint: chooseCap(built.blueprint, cap) };
+    const paper = { ...built, ...chosen };
     const submittedAt = new Date().toISOString();
     if (pyq) {
       // No answers on the device until the server holds the paper as submitted.
       const sent = { ...paper, responses, startedAt, usedMs, submittedAt };
-      patchPaper(paper.id, { responses, startedAt, usedMs, submittedAt });
+      patchPaper(paper.id, { ...chosen, responses, startedAt, usedMs, submittedAt });
       setActive(null);
       await openPaper(sent, 'review');
       return;
@@ -456,7 +459,7 @@ const BankView: React.FC<Props> = ({ userId, bank = 'private', tests, errors, pr
             questions={byId}
             dark={dark}
             onProgress={onProgress}
-            onSubmit={(responses, startedAt, usedMs) => onSubmit(active.paper, responses, startedAt, usedMs)}
+            onSubmit={(responses, startedAt, usedMs, cap) => onSubmit(active.paper, responses, startedAt, usedMs, cap)}
             onReveal={pyq ? id => revealAnswer(active.paper.id, id) : undefined}
             onLeave={() => { setActive(null); fetchPapers(bank).then(setPapers).catch(() => { /* the list refreshes next visit */ }); }}
           />

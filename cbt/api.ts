@@ -12,7 +12,8 @@
    here, and are signed from the `pyq` bucket. */
 
 import { supabase } from '../supabaseClient';
-import { BankQuestion, BankSource, Blueprint, CbtPaper, PaperBank, PaperKind, PaperScore, QAnswer, QStatus, Resp } from './types';
+import { Cap, BankQuestion, BankSource, Blueprint, CbtPaper, PaperBank, PaperKind, PaperScore, QAnswer, QStatus, Resp } from './types';
+import { chooseCap, readCap } from './cap';
 
 export const BUCKET = 'qbank';
 export const PYQ_BUCKET = 'pyq';
@@ -59,11 +60,11 @@ const toSource = (r: any): BankSource => ({
    new column (and works on every database this client may meet). It is
    lifted out here and put back by savePaperProgress; nothing else sees it. */
 const CLOCK_KEY = '__clock';
-const splitResponses = (raw: any): { responses: Record<string, Resp>; usedMs: number | null } => {
+const splitResponses = (raw: any): { responses: Record<string, Resp>; usedMs: number | null; capChoice?: Cap | null } => {
   const all = { ...(raw ?? {}) };
   const clock = all[CLOCK_KEY];
   delete all[CLOCK_KEY];
-  return { responses: all as Record<string, Resp>, usedMs: clock && Number.isFinite(clock.ms) ? Math.max(0, clock.ms) : null };
+  return { responses: all as Record<string, Resp>, usedMs: clock && Number.isFinite(clock.ms) ? Math.max(0, clock.ms) : null, capChoice: clock ? readCap(clock.cap) : undefined };
 };
 
 const toPaper = (r: any): CbtPaper => ({
@@ -71,7 +72,7 @@ const toPaper = (r: any): CbtPaper => ({
   bank: r.bank === 'pyq' ? 'pyq' : 'private',
   name: r.name,
   kind: r.kind,
-  blueprint: r.blueprint as Blueprint,
+  blueprint: chooseCap(r.blueprint as Blueprint, readCap(r.responses?.[CLOCK_KEY]?.cap)),
   seed: Number(r.seed),
   questionIds: r.question_ids ?? [],
   ...splitResponses(r.responses),
@@ -267,13 +268,15 @@ export const savePaperProgress = async (id: string, p: {
   responses?: Record<string, Resp>;
   /** Saved with the responses (it lives inside them). */
   usedMs?: number;
+  /** The start screen's time cap, kept with the clock. */
+  cap?: Cap | null;
   startedAt?: string;
   submittedAt?: string;
   score?: PaperScore;
   mockId?: string | null;
 }): Promise<void> => {
   const row: Record<string, unknown> = { updated_at: new Date().toISOString() };
-  if (p.responses) row.responses = p.usedMs === undefined ? p.responses : { ...p.responses, [CLOCK_KEY]: { ms: Math.round(p.usedMs) } };
+  if (p.responses) row.responses = p.usedMs === undefined ? p.responses : { ...p.responses, [CLOCK_KEY]: { ms: Math.round(p.usedMs), ...(p.cap === undefined ? {} : { cap: p.cap }) } };
   if (p.startedAt) row.started_at = p.startedAt;
   if (p.submittedAt) row.submitted_at = p.submittedAt;
   if (p.score) row.score = p.score;
@@ -381,7 +384,7 @@ export const fetchPaperAnswers = async (paperId: string): Promise<Map<string, Pa
     .map(r => [r.id, { answer: r.answer ?? null, searchText: r.search_text ?? null }]));
 };
 
-/** One answer, for a question whose time ran out. The server gives it only for a time-capped practice paper of your own. */
+/** One answer before the paper is finished: a checked question, or one whose time ran out. Only in a practice paper of your own. */
 export const revealAnswer = async (paperId: string, questionId: string): Promise<QAnswer | null> => {
   const { data, error } = await supabase.rpc('pyq_reveal_answer', { p_paper: paperId, p_question: questionId });
   fail(error, 'Loading the answer');

@@ -3,19 +3,19 @@
    database. Gated on import.meta.env.DEV in index.tsx and tree-shaken out of
    production, like share/DebugCards.tsx. Nothing here writes anywhere. */
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { getChaptersFor } from '../constants';
 import { getWeight } from '../content';
 import { ErrorEntry, MockTest } from '../types';
 import ErrorQuiz from '../mocks/ErrorQuiz';
-import { BankQuestion, CbtPaper, CbtSubject, Resp, StyleId } from './types';
+import { BankQuestion, Cap, CbtPaper, CbtSubject, Resp, StyleId } from './types';
 import { generatePaper, paperTitle, shiftLabel } from './generate';
 import PyqCover from './PyqCover';
 import PyqHome, { shiftCards } from './PyqHome';
 import { scorePaper } from './score';
 import CbtExam from './CbtExam';
 import GenerateSheet from './GenerateSheet';
-import { withCap } from './cap';
+import { chooseCap, withCap } from './cap';
 import { STYLE_IDS } from './styles';
 import PaperReview from './PaperReview';
 
@@ -174,6 +174,17 @@ const DebugCbt: React.FC = () => {
   const [board, setBoard] = useState<'cover' | 'home' | 'home-new' | 'home-done' | null>(null);
   const [saved, setSaved] = useState<{ mock: MockTest; errors: ErrorEntry[] } | null>(null);
 
+  /** The shared bank's way: no answers on the device, each one fetched, slowly, and every other request failing. */
+  const [flaky, setFlaky] = useState(false);
+  const asked = useRef(0);
+  const blind = useMemo(() => new Map(questions.map(q => [q.id, { ...q, answer: null }])), [questions]);
+  const reveal = async (id: string) => {
+    await new Promise(r => window.setTimeout(r, 700));
+    asked.current += 1;
+    if (asked.current % 2) throw new Error('offline');
+    return byId.get(id)?.answer ?? null;
+  };
+
   const [sheet, setSheet] = useState<'practice' | 'mock' | 'mhtcet' | 'custom' | null>(null);
 
   const build = (kind: 'full' | 'subject' | 'shift', practice = false, capSecs: number | null = null) => {
@@ -197,9 +208,9 @@ const DebugCbt: React.FC = () => {
     setMode('exam');
   };
 
-  const submit = (responses: Record<string, Resp>, startedAt: string, usedMs: number) => {
+  const submit = (responses: Record<string, Resp>, startedAt: string, usedMs: number, cap?: Cap | null) => {
     if (!paper) return;
-    const next = { ...paper, responses, startedAt, usedMs, submittedAt: new Date().toISOString(), score: scorePaper({ blueprint: paper.blueprint, responses }, byId) };
+    const next = { ...paper, capChoice: cap, blueprint: chooseCap(paper.blueprint, cap), responses, startedAt, usedMs, submittedAt: new Date().toISOString(), score: scorePaper({ blueprint: paper.blueprint, responses }, byId) };
     setPaper(next);
     setMode('review');
   };
@@ -213,6 +224,7 @@ const DebugCbt: React.FC = () => {
         <button className="px-4 py-2 rounded-lg border" onClick={() => build('subject')}>Physics paper</button>
         <button className="px-4 py-2 rounded-lg border" onClick={() => build('shift')}>NTA shift</button>
         <button className="px-4 py-2 rounded-lg border" onClick={() => build('shift', true)}>Practice shift</button>
+        <button className="px-4 py-2 rounded-lg border" onClick={() => { setFlaky(f => !f); asked.current = 0; }}>Answer server: {flaky ? 'flaky' : 'off'}</button>
         <button className="px-4 py-2 rounded-lg border" onClick={() => build('subject', true, 8)}>Practice, 8 s cap</button>
         <button className="px-4 py-2 rounded-lg border" onClick={() => build('subject', false, 8)}>Mock, 8 s cap</button>
         <button className="px-4 py-2 rounded-lg border" onClick={() => setSheet('practice')}>Practice sheet</button>
@@ -254,7 +266,7 @@ const DebugCbt: React.FC = () => {
         />
       )}
       {paper && mode === 'exam' && (
-        <CbtExam paper={paper} questions={byId} dark={dark} onProgress={() => {}} onSubmit={submit} onLeave={() => setMode(null)} />
+        <CbtExam paper={paper} questions={flaky ? blind : byId} onReveal={flaky ? reveal : undefined} dark={dark} onProgress={() => {}} onSubmit={submit} onLeave={() => setMode(null)} />
       )}
       {paper && mode === 'review' && (
         <PaperReview

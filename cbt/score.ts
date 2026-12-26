@@ -82,6 +82,22 @@ export const statusCounts = (ids: string[], responses: Record<string, Resp>): Re
   return c;
 };
 
+/* ── Practice ──
+   Practice has its own palette: how each checked question went, not NTA's
+   five states. */
+
+export type PracticeMark = 'nv' | 'na' | 'ans' | 'right' | 'partial' | 'wrong';
+
+export const practiceMark = (r: Resp | undefined): PracticeMark =>
+  !r ? 'nv' : r.c ?? (counts(r) ? 'ans' : r.s === 'nv' ? 'nv' : 'na');
+
+/** The pick marked against its answer and locked. Null when there is nothing to mark. */
+export const checkPick = (q: BankQuestion, answer: QAnswer, r: Resp, pick: Resp['a']): Resp | null => {
+  const next: Resp = { ...r, a: pick, s: 'ans' };
+  const o = outcomeOf({ ...q, answer }, next);
+  return o === 'skipped' ? null : { ...next, c: o };
+};
+
 /* ── Chapter verdicts ──
    Filled in for the student, editable before saving. Judged only on the
    questions the student actually opened: a chapter whose questions were never

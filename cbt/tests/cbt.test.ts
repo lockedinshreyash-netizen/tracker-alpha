@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bank, capLabel, capLeft, capMsFor, capText, isClosed, nextOpen, timedOut, withCap } from '../cap';
+import { bank, capLabel, capLeft, capMsFor, capText, chooseCap, isClosed, nextOpen, readCap, timedOut, withCap } from '../cap';
 import { GenInput, generatePaper, paperTitle, realShifts } from '../generate';
 import { BankQuestion, CbtSubject, PaperSpec, Resp } from '../types';
 import { STYLE_IDS, styleReady } from '../styles';
-import { buildMock, marksFor, outcomeOf, scorePaper } from '../score';
+import { buildMock, checkPick, marksFor, outcomeOf, practiceMark, scorePaper } from '../score';
 
 const SUBJECTS: CbtSubject[] = ['Maths', 'Physics', 'Chemistry'];
 
@@ -75,6 +75,30 @@ test('the cap shortens a paper and never lengthens it', () => {
   assert.equal(capMsFor({ Maths: 180 }, 'Maths'), 180_000);
   assert.equal(capLabel(50), '50 sec');
   assert.deepEqual([60, 90, 120, 150].map(capLabel), ['1 min', '1½ min', '2 min', '2½ min']);
+});
+
+test('a real shift takes its cap from the start screen, and gives it back', () => {
+  const b = make(BANK, { kind: 'shift', paper: '2026-0402-S1' }).blueprint;
+  assert.equal(b.durationMins, 180);
+  const on = chooseCap(b, 90);
+  assert.equal(on.capSecs, 90);
+  assert.equal(on.durationMins, 113);
+  assert.deepEqual(chooseCap(on, null), b);
+  assert.equal(chooseCap(on, 120).durationMins, 150);
+  assert.equal(chooseCap(b, undefined), b);
+  assert.deepEqual(on.sections, b.sections);
+  // Practice and built papers keep what they were made with.
+  const p = { ...b, mode: 'practice' as const };
+  assert.equal(chooseCap(p, 90), p);
+  const full = make(BANK, { kind: 'full' }).blueprint;
+  assert.equal(chooseCap(full, 90), full);
+});
+
+test('a stored cap is checked on the way back in', () => {
+  assert.equal(readCap(120), 120);
+  assert.equal(readCap(null), null);
+  assert.deepEqual(readCap({ Physics: 120, Maths: 180, x: 4 }), { Physics: 120, Maths: 180 });
+  for (const bad of [undefined, 0, -5, NaN, '90', {}, [], { Maths: 'x' }]) assert.equal(readCap(bad), undefined);
 });
 
 test('a question closes when its time is served, and the next open one follows', () => {
@@ -203,4 +227,31 @@ test('chapters narrow both exams, and a shortage is said', () => {
   const g = make(qs, custom(5, 40, { chapters: ['C1'] }));
   assert.ok(g.questionIds.every(id => by.get(id)!.chapter === 'C1' && by.get(id)!.subject === 'Physics'));
   assert.match(g.blueprint.notes.join(' '), /Only 15 of 40 JEE Advanced questions on these chapters/);
+});
+
+/* ── Practice: Check answer ── */
+
+const pq = (kind: string) => ({ id: 'x', kind } as unknown as BankQuestion);
+
+test('checking marks the pick, and the outcome is what the palette shows', () => {
+  const seen = { a: null, s: 'na', t: 10, v: 1 } as const;
+  assert.equal(checkPick(pq('mcq'), { option: 2 }, seen, 2)?.c, 'right');
+  assert.equal(checkPick(pq('mcq'), { option: 2 }, seen, 0)?.c, 'wrong');
+  assert.equal(checkPick(pq('multi'), { options: [0, 2] }, seen, [0])?.c, 'partial');
+  assert.equal(checkPick(pq('multi'), { options: [0, 2] }, seen, [0, 1])?.c, 'wrong');
+  assert.equal(checkPick(pq('numerical'), { value: 4 }, seen, '4.00')?.c, 'right');
+  assert.equal(checkPick(pq('mcq'), { option: 2 }, seen, null), null);
+  const wrong = checkPick(pq('mcq'), { option: 2 }, seen, 0)!;
+  assert.deepEqual([wrong.a, wrong.s, wrong.t], [0, 'ans', 10]);
+  assert.equal(practiceMark(wrong), 'wrong');
+  assert.equal(practiceMark(undefined), 'nv');
+  assert.equal(practiceMark(seen), 'na');
+  assert.equal(practiceMark({ ...seen, a: 1, s: 'amr' }), 'ans');
+});
+
+test('a checked question stops its clock and never counts as out of time', () => {
+  const done = { a: 0, s: 'ans', t: 30_000, v: 1, c: 'wrong' } as const;
+  assert.equal(bank(done, 500_000, 60_000).t, 30_000);
+  assert.equal(bank(done, 500_000, null).t, 30_000);
+  assert.ok(!isClosed(bank(done, 500_000, 60_000), 60_000));
 });

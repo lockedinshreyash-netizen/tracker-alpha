@@ -92,7 +92,7 @@ export interface Section {
   marking?: Marking;
 }
 
-/** `mock`: answers after the paper, against the clock. `practice`: any size, no overall clock, answers when finished. */
+/** `mock`: answers after the paper, against the clock. `practice`: any size, no overall clock, each answer checked as you go. */
 export type PaperMode = 'mock' | 'practice';
 
 /** Seconds a question: the same for all, or by subject. */
@@ -125,6 +125,8 @@ export interface Resp {
   t: number;
   /** Visits. */
   v: number;
+  /** Practice: how the pick did once its answer was seen. The question is locked and its time stops. */
+  c?: 'right' | 'partial' | 'wrong';
 }
 
 export interface SubjectScore {
@@ -148,6 +150,8 @@ export interface PaperScore {
 export type PaperBank = 'private' | 'pyq';
 
 export interface CbtPaper {
+  /** The time cap picked on a real shift's start screen (null: off). Already applied to `blueprint`. */
+  capChoice?: Cap | null;
   id: string;
   bank: PaperBank;
   name: string;

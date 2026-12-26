@@ -1,7 +1,7 @@
 /* ── Find the solution ──
    One tap to a Google search for a worked solution to this exact question.
-   Shown only once the answer is out (practice after Check, the review after
-   submit), never during a mock: there it would be a cheat button.
+   Shown only in the review after submit, never while a paper is running:
+   there it would be a cheat button.
 
    NTA's questions are images, so the words come from the question's
    on-device OCR (`searchText`, served with the answers), or from the text of

@@ -51,12 +51,39 @@ export const withCap = (b: Blueprint, cap: Cap | null): Blueprint => {
   return { ...b, capSecs: cap, durationMins: parts ? parts.reduce((a, p) => a + p.mins, 0) : mins, ...(parts ? { parts } : {}) };
 };
 
+/** A real shift is NTA's three hours, whatever cap it was built with. */
+const SHIFT_MINS = 180;
+
+/** Real shifts choose their cap on the start screen, after the server has fixed the
+    blueprint, so the choice replaces whatever cap the paper was built with. Only
+    mocks: a practice shift picks its cap in the sheet that builds it. */
+export const canChooseCap = (b: Blueprint): boolean => b.spec.kind === 'shift' && b.mode !== 'practice';
+
+/** The blueprint with the start screen's choice on it. `undefined` is no choice made. */
+export const chooseCap = (b: Blueprint, choice: Cap | null | undefined): Blueprint => {
+  if (choice === undefined || !canChooseCap(b)) return b;
+  const { capSecs: _built, ...rest } = b;
+  return withCap({ ...rest, durationMins: SHIFT_MINS }, choice);
+};
+
+/** A stored choice, read back field by field: it lives in a column the student can write. */
+export const readCap = (raw: unknown): Cap | null | undefined => {
+  if (raw === null) return null;
+  const ok = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 5 && n <= 3600;
+  if (ok(raw)) return raw;
+  if (typeof raw !== 'object') return undefined;
+  const o = raw as Record<string, unknown>;
+  const kept = (['Physics', 'Chemistry', 'Maths'] as CbtSubject[]).filter(s => ok(o[s])).map(s => [s, o[s]]);
+  return kept.length ? Object.fromEntries(kept) as Cap : undefined;
+};
+
 /** What is left on a question, in ms. `live` is the stretch on screen not yet banked. */
 export const capLeft = (r: Resp | undefined, capMs: number, live = 0): number => Math.max(0, capMs - (r?.t ?? 0) - live);
 
-/** Time added to a question. It stops 1 ms short of the cap, so only running out on screen closes one. */
+/** Time added to a question. It stops 1 ms short of the cap, so only running out on screen closes one.
+    A checked question takes no more: reading the answer is not solving it. */
 export const bank = (r: Resp, ms: number, capMs: number | null): Resp =>
-  ({ ...r, t: capMs === null ? r.t + ms : Math.max(r.t, Math.min(capMs - 1, r.t + ms)) });
+  r.c ? r : ({ ...r, t: capMs === null ? r.t + ms : Math.max(r.t, Math.min(capMs - 1, r.t + ms)) });
 
 export const isClosed = (r: Resp | undefined, capMs: number | null): boolean => capMs !== null && (r?.t ?? 0) >= capMs;
 
