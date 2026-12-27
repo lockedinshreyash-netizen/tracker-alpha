@@ -99,3 +99,8 @@
 @media (prefers-reduced-motion: reduce) {
   .bk-cover, .bk-bar > span { transition: none; }
 }
+
+/* Looking for the student's other device: no percentage to show yet. */
+.bk-bar.is-looking > span { width: 28%; animation: bk-look 1.6s ease-in-out infinite alternate; }
+@keyframes bk-look { from { transform: translateX(0); } to { transform: translateX(257%); } }
+@media (prefers-reduced-motion: reduce) { .bk-bar.is-looking > span { animation: none; } }

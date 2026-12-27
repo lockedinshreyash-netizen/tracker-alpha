@@ -1,8 +1,8 @@
 /* ── Books, Learn's second shelf ──
    The student's own PDFs (NCERT, modules, DPPs, notes) as objects on a
-   shelf: hardcovers, spiral modules, stapled DPPs. The file stays on this
-   device (books/files.ts); the record that describes it is sealed in Learn's
-   store beside the lectures. This file is its own chunk, reached from
+   shelf: hardcovers, spiral modules, stapled DPPs. The file stays on the
+   student's devices (books/files.ts, books/transfer.ts); the record that
+   describes it is sealed in Learn's store beside the lectures, and syncs. This file is its own chunk, reached from
    Learn's Lectures · Books switch, and it never loads pdf.js: only adding a
    book or opening one does (books/pdf.ts).
 
@@ -20,13 +20,15 @@ import { Cover, defaultDesign } from './Cover';
 import { BookFields, type Draft } from './BookFields';
 import { chapterRefs, proposeMap } from './mapping';
 import {
-  BOOK_LIMITS, BOOK_SUBJECTS, KIND_LABEL, chapterOfKey, fractionRead, liveBooks, marksOf,
+  BOOK_LIMITS, BOOK_SUBJECTS, KIND_LABEL, chapterOfKey, findByFingerprint, fractionRead, liveBooks, marksOf,
   type Book, type BookKind, type BookSubject,
 } from './model';
 import {
   StorageFullError, askToPersist, deleteFile, filesOnDevice, getFile, fingerprintOf, forgetThumbUrl, formatBytes, saveFile, saveThumb,
   storageInfo, thumbUrl, type StorageInfo,
 } from './files';
+import { GetFileSheet, isMoving, percentOf, useFileHub, useTransfer } from './GetFile';
+import type { FileHub } from './transfer';
 import { isStaleChunkError, reloadForUpdate } from '../ui/staleDeploy';
 import './books.css';
 
@@ -65,13 +67,14 @@ const kickerOf = (b: Book): string | null =>
 
 /* ── One book on the shelf ── */
 
-const BookButton = ({ book, owner, missing, progress, width, onOpen, onEdit }: {
-  book: Book; owner: string; missing: boolean; progress: number; width: number; onOpen: () => void; onEdit: () => void;
+const BookButton = ({ book, owner, hub, missing, progress, width, onOpen, onEdit }: {
+  book: Book; owner: string; hub: FileHub | null; missing: boolean; progress: number; width: number; onOpen: () => void; onEdit: () => void;
 }) => {
-  const thumb = useThumb(owner, book.fingerprint, !!book.cover.firstPage);
+  const thumb = useThumb(owner, book.fingerprint, !!book.cover.firstPage && !missing);
+  const moving = useTransfer(hub, book.fingerprint);
   return (
     <span className="bk-pick" style={{ width }}>
-      <button type="button" className="ln-pick" onClick={onOpen} aria-label={`${missing ? 'Add the file for' : 'Read'} ${book.title}`}>
+      <button type="button" className="ln-pick" onClick={onOpen} aria-label={`${missing ? 'Get the file for' : 'Read'} ${book.title}`}>
         <Cover
           id={book.id} title={book.title} kind={book.kind} subject={book.subject} cover={book.cover}
           width={width} kicker={kickerOf(book)} progress={progress} thumb={thumb} missing={missing}
@@ -84,7 +87,7 @@ const BookButton = ({ book, owner, missing, progress, width, onOpen, onEdit }: {
             <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
           </button>
         </span>
-        <span className="bk-meta-sub">{missing ? 'File on another device' : `${KIND_LABEL[book.kind]} · ${book.pages} ${book.pages === 1 ? 'page' : 'pages'}`}</span>
+        <span className="bk-meta-sub">{missing && isMoving(moving) && moving ? `Getting it… ${percentOf(moving)}%` : missing ? 'On your other device' : `${KIND_LABEL[book.kind]} · ${book.pages} ${book.pages === 1 ? 'page' : 'pages'}`}</span>
       </span>
     </span>
   );
@@ -115,6 +118,9 @@ export default function BooksShelf({ store, dark, examPreference, currentClass, 
   const { here, refresh } = useFilesHere(owner);
   const [adding, setAdding] = useState<Adding | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  const hub = useFileHub(owner);
+  /** The book whose file is being fetched from another device, with its sheet open. */
+  const [getting, setGetting] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; open?: string } | null>(null);
   const [storage, setStorage] = useState<StorageInfo | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -150,7 +156,7 @@ export default function BooksShelf({ store, dark, examPreference, currentClass, 
     setAdding({ step: 'reading', name: file.name, progress: 0 });
     try {
       const fingerprint = await fingerprintOf(file);
-      const known = Object.values(store.getLibrary().books).find(b => b.fingerprint === fingerprint);
+      const known = findByFingerprint(store.getLibrary(), fingerprint);
       const { inspectPdf, titleFromFileName } = await import('./pdf');
       if (known && !known.deletedAt) {
         // Already on the shelf. If its file was on another device, it is here now.
@@ -254,8 +260,22 @@ export default function BooksShelf({ store, dark, examPreference, currentClass, 
     };
   }, [take]);
 
+  /* A file that finished crossing, or went with a book removed on another device. */
+  const sig = books.map(b => b.fingerprint).join();
+  useEffect(() => {
+    if (!hub) return;
+    const seen = new Set<string>();
+    return hub.subscribe(() => {
+      for (const b of liveBooks(store.getLibrary())) {
+        const done = hub.stateOf(b.fingerprint)?.phase === 'done';
+        if (done && !seen.has(b.fingerprint)) { seen.add(b.fingerprint); refresh(); } else if (!done) seen.delete(b.fingerprint);
+      }
+    });
+  }, [hub, store, refresh]);
+  useEffect(refresh, [sig, refresh]);
+
   const openBook = (b: Book) => {
-    if (here && !here.has(b.fingerprint)) { setEditing(b.id); return; }
+    if (here && !here.has(b.fingerprint)) { setGetting(b.id); return; }
     onOpen(b.id);
   };
 
@@ -265,6 +285,7 @@ export default function BooksShelf({ store, dark, examPreference, currentClass, 
       key={b.id}
       book={b}
       owner={owner}
+      hub={hub}
       missing={!!here && !here.has(b.fingerprint)}
       progress={progressOf(b)}
       width={width}
@@ -281,6 +302,7 @@ export default function BooksShelf({ store, dark, examPreference, currentClass, 
 
   const used = books.reduce((n, b) => n + (here?.has(b.fingerprint) ? b.bytes : 0), 0);
   const editingBook = editing ? lib.books[editing] : null;
+  const gettingBook = getting ? lib.books[getting] : null;
 
   return (
     <div className="space-y-10 pb-16">
@@ -309,9 +331,9 @@ export default function BooksShelf({ store, dark, examPreference, currentClass, 
 
       <footer className={`text-[12px] font-ui ${t.faint} space-y-1`}>
         <p>
-          {books.length
-            ? `Your PDFs use ${formatBytes(used)} on this device. They never leave it.`
-            : 'Your PDFs stay on this device. Alpha never uploads them.'}
+          {used > 0
+            ? `Your PDFs use ${formatBytes(used)} on this device. They're never stored on our servers.`
+            : 'Your PDFs stay on your devices. Alpha never stores them.'}
           {storage && storage.quota > 0 && storage.used / storage.quota > 0.8 ? ' This device is nearly full.' : ''}
         </p>
         <p>
@@ -354,10 +376,22 @@ export default function BooksShelf({ store, dark, examPreference, currentClass, 
           fileHere={!!here?.has(editingBook.fingerprint)}
           exam={examPreference}
           dark={dark}
-          onAddFile={() => { setEditing(null); pickRef.current?.click(); }}
+          onGetFile={() => { setEditing(null); setGetting(editingBook.id); }}
           onOpen={() => { setEditing(null); onOpen(editingBook.id); }}
           onRemoved={msg => { setEditing(null); refresh(); setToast({ text: msg }); }}
           onClose={() => setEditing(null)}
+        />
+      )}
+
+      {gettingBook && !gettingBook.deletedAt && (
+        <GetFileSheet
+          key={gettingBook.id}
+          hub={hub}
+          book={gettingBook}
+          dark={dark}
+          onAddByHand={() => pickRef.current?.click()}
+          onRead={() => { setGetting(null); refresh(); onOpen(gettingBook.id); }}
+          onClose={() => setGetting(null)}
         />
       )}
 
@@ -393,7 +427,7 @@ const EmptyShelf = ({ dark, onPick }: { dark: boolean; onPick: () => void }) => 
         <p className={`text-sm font-ui ${t.body}`}>
           Add NCERT, your coaching modules and DPPs as PDFs. Highlight a line, turn it into a flashcard, send it to your notes, log a question you got wrong.
         </p>
-        <p className={`text-sm font-ui ${t.muted}`}>The files stay on this device.</p>
+        <p className={`text-sm font-ui ${t.muted}`}>Your marks follow you to every device you sign in on.</p>
         <button type="button" onClick={onPick} className={`${btn} h-11 px-5 ${t.primary}`}>Add your first PDF</button>
       </div>
     </section>
@@ -434,7 +468,7 @@ const AddSheet = ({ adding, exam, dark, onChange, onSave, onClose }: {
           <div className="space-y-4">
             <p className={`text-sm font-ui ${t.body}`} style={{ overflowWrap: 'anywhere' }}>{adding.name}</p>
             <div className="bk-bar"><span style={{ width: `${Math.max(6, Math.round(adding.progress * 100))}%` }} /></div>
-            <p className={`text-[12px] font-ui ${t.muted}`}>Finding its chapters. Nothing is uploaded.</p>
+            <p className={`text-[12px] font-ui ${t.muted}`}>Finding its chapters. The PDF isn't uploaded.</p>
           </div>
         )}
         {adding.step === 'error' && <p className={`text-sm font-ui ${t.body}`}>{adding.message}</p>}
@@ -448,9 +482,9 @@ const AddSheet = ({ adding, exam, dark, onChange, onSave, onClose }: {
 
 /* ── Editing, and removing ── */
 
-const EditSheet = ({ store, book, fileHere, exam, dark, onAddFile, onOpen, onRemoved, onClose }: {
+const EditSheet = ({ store, book, fileHere, exam, dark, onGetFile, onOpen, onRemoved, onClose }: {
   store: LearnStore; book: Book; fileHere: boolean; exam: ExamPreference; dark: boolean;
-  onAddFile: () => void; onOpen: () => void; onRemoved: (message: string) => void; onClose: () => void;
+  onGetFile: () => void; onOpen: () => void; onRemoved: (message: string) => void; onClose: () => void;
 }) => {
   const t = tokens(dark);
   const [draft, setDraft] = useState<Draft>({
@@ -497,6 +531,13 @@ const EditSheet = ({ store, book, fileHere, exam, dark, onAddFile, onOpen, onRem
     onRemoved(`${book.title} removed. Add the same PDF within 60 days to get your marks back.`);
   };
 
+  /* Only the space back: the book, its marks and the copies elsewhere stay. */
+  const removeFile = async () => {
+    try { await deleteFile(store.owner, book.fingerprint); } catch { return; }
+    forgetThumbUrl(store.owner, book.fingerprint);
+    onRemoved(`The PDF is off this device. ${book.title} is still on your shelf.`);
+  };
+
   const header = (
     <div className="px-5 md:px-7 py-5 flex items-start justify-between gap-4">
       <div className="min-w-0">
@@ -507,16 +548,17 @@ const EditSheet = ({ store, book, fileHere, exam, dark, onAddFile, onOpen, onRem
       </div>
       {fileHere
         ? <button type="button" onClick={onOpen} className={`${btn} h-10 px-4 shrink-0 ${t.primary}`}>Read</button>
-        : <button type="button" onClick={onAddFile} className={`${btn} h-10 px-4 shrink-0 ${t.primary}`}>Add the file</button>}
+        : <button type="button" onClick={onGetFile} className={`${btn} h-10 px-4 shrink-0 ${t.primary}`}>Get the file</button>}
     </div>
   );
 
   const footer = confirm ? (
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <span className={`text-[12px] font-ui ${t.body}`}>Remove the book and its file from this device?</span>
-      <span className="flex gap-2">
+      <span className={`text-[12px] font-ui ${t.body}`}>Remove it from your shelf on all your devices?</span>
+      <span className="flex flex-wrap gap-2">
         <button type="button" onClick={() => setConfirm(false)} className={`${btn} h-10 px-4 ${t.ghost}`}>Keep it</button>
-        <button type="button" onClick={() => void remove()} className={`${btn} h-10 px-4 ${t.primary}`}>Remove</button>
+        {fileHere && <button type="button" onClick={() => void removeFile()} className={`${btn} h-10 px-4 ${t.ghost}`}>Only free up space here</button>}
+        <button type="button" onClick={() => void remove()} className={`${btn} h-10 px-4 ${t.primary}`}>Remove everywhere</button>
       </span>
     </div>
   ) : (
@@ -534,7 +576,7 @@ const EditSheet = ({ store, book, fileHere, exam, dark, onAddFile, onOpen, onRem
       <div className="px-5 md:px-7 py-6 space-y-6">
         {!fileHere && (
           <p className={`rounded-lg border px-4 py-3 text-[13px] font-ui ${t.inset} ${t.body}`}>
-            This book's file is on another device. Add the same PDF here to read it; your marks come with it.
+            The PDF is on your other device. Get it once and it stays here too, with your marks.
           </p>
         )}
         {fileHere && (

@@ -5,7 +5,7 @@ is its own image, labelled with NTA's Question ID and option IDs. NTA's final
 answer key maps Question ID -> correct Option ID (or the numerical value). So a
 question is NTA's own images plus an answer matched by ID, never read by eye.
 
-Two layouts are understood:
+Four layouts are understood:
   A. the master paper ("Question Number : 1 Question Id : 6911211 ...")
   B. a candidate's response sheet ("Q.1", "Question ID :", "Option 1 ID :").
      Only the images and the ids are taken; the candidate's name, roll number,
@@ -14,6 +14,8 @@ Two layouts are understood:
   C. the 2022 item papers ("Item No: 1 / Question ID: ..." or "Q: 1 / ItemCode:
      ..."), options labelled A-D. Their ids are short and could repeat between
      shifts, so they are stored as 22 + MMDD + shift + NTA's id.
+
+  D. January 2026, printed scans of response sheets with no text in them: scan.py.
 
 2020-2023 keys have one page per shift. A paper is matched to the page its ids
 are on, and that page, not the file name, says which shift it is.
@@ -47,6 +49,7 @@ from PIL import Image, ImageChops
 fitz.TOOLS.mupdf_display_errors(False)  # broken mirrors would print thousands of lines
 
 ROOT = pathlib.Path(__file__).resolve().parent
+sys.path.append(str(ROOT))  # `python -I` leaves this folder out; scan.py is beside us
 PAPERS = ROOT / "papers"
 OUT = ROOT / "out"
 
@@ -401,7 +404,17 @@ def build(entry: dict) -> dict:
     pid = entry["id"]
     doc = fitz.open(PAPERS / entry["paper"])
     head = " ".join(" ".join(doc[i].get_text().split()) for i in range(min(3, len(doc))))
-    if "Question Number :" in head or "Question Paper Name" in head:
+    scanned, left_out = None, {}
+    if pid.startswith("2026-01"):
+        import scan
+        try:
+            qs, scanned, left_out, count = scan.parse(PAPERS / entry["paper"], PAPERS / entry["key"], new_q)
+        except scan.ScanError as err:
+            raise PaperError(str(err))
+        if count != 75 or len(left_out) > 5:
+            raise PaperError(f"{count} questions read, {len(left_out)} unusable: {list(left_out.values())[:2]}")
+        expected, layout = None, "scan"
+    elif "Question Number :" in head or "Question Paper Name" in head:
         qs, expected = parse_master(doc)
         layout = "master"
     elif re.search(r"\bQ\.1\b", head) and "Question ID" in head:
@@ -472,7 +485,10 @@ def build(entry: dict) -> dict:
                 problems.append(f"{subj} {sec}: header says {n}, found {got}")
     for subj in ("Physics", "Chemistry", "Maths"):
         got = per_subject.get(subj, {"mcq": 0, "numerical": 0})
-        if got != {"mcq": 20, "numerical": nums}:
+        if layout == "scan":  # what was left out is already counted; it may not fall on one subject
+            if got["mcq"] not in (18, 19, 20) or got["numerical"] not in (4, 5):
+                problems.append(f"{subj}: only {got['mcq']} + {got['numerical']} readable")
+        elif got != {"mcq": 20, "numerical": nums}:
             problems.append(f"{subj}: expected 20 MCQ + {nums} numerical, found {got['mcq']} + {got['numerical']}")
     seen, broken = set(), {}
     for q in qs:
@@ -496,7 +512,7 @@ def build(entry: dict) -> dict:
         raise PaperError("; ".join(problems[:6]) + (f" (+{len(problems) - 6} more)" if len(problems) > 6 else ""))
 
     qs = [q for q in qs if q["ntaId"] not in broken]
-    keys = block if block is not None else key_cells(PAPERS / entry["key"])
+    keys = scanned if scanned is not None else block if block is not None else key_cells(PAPERS / entry["key"])
     if layout == "items":
         prefix = f"{entry['date'][2:].replace('-', '')}{entry['shift']}"
         keys = {prefix + k: v for k, v in keys.items()}
@@ -506,7 +522,7 @@ def build(entry: dict) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     y, mo, d = (int(x) for x in entry["date"].split("-"))
     label = f"{d} {MONTHS[mo - 1]} {y} · Shift {entry['shift']}"
-    questions, unanswered, mismatched = [], ({"left out, damaged in the PDF": len(broken)} if broken else {}), []
+    questions, unanswered, mismatched = [], ({"left out, damaged in the PDF": len(broken) + len(left_out)} if broken or left_out else {}), []
     for q in qs:
         answer, why = read_answer(keys.get(q["ntaId"]), q["kind"], q["optIds"])
         if why:

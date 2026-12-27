@@ -3,7 +3,7 @@
    AppState so turning Learn on once reaches every device, and it is dated so
    an older "off" from another device can never undo a newer "on" here. Every
    merge path keeps whichever decision was made last. Only the decision syncs;
-   the library itself never leaves the device.
+   the library syncs on its own, sealed (learn/sync.ts).
 
    Kept import-free: App imports it in the main bundle. */
 

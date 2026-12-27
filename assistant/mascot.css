@@ -1,0 +1,23 @@
+/* ── The slime (assistant/Mascot.tsx) ──
+   --px is one drawn pixel. Keep it a whole number of device pixels (hence the
+   resolution queries), or the pixels go uneven. */
+.mascot { flex: none; display: block; width: calc(28px * var(--px, 2)); height: calc(20px * var(--px, 2)); image-rendering: pixelated; }
+
+/* Its button: the settings gear's round glass, in the corner above it, on
+   every tab. On a laptop it ends where <main> begins (md:pt-16). On a phone
+   it sits inside the free end of the capsule (Sidebar.tsx), and under it on
+   Syllabus, where the class switch has that end. Above the capsule (50),
+   below every sheet and full-screen room. */
+.mascot-dock { position: fixed; z-index: 51; right: 16px; top: calc(var(--safe-top, 0px) + 14px); }
+.mascot-dock[data-shifted='true'] { top: calc(var(--safe-top, 0px) + 66px); }
+.mascot-button { position: relative; width: 40px; height: 40px; }
+.mascot-button .mascot { --px: 1.5; margin-top: -6px; }
+@media (max-resolution: 1.49dppx) { .mascot-button .mascot { --px: 2; } }
+@media (min-resolution: 2.5dppx) { .mascot-button .mascot { --px: 1.33334; } }
+@media (min-width: 768px) {
+  .mascot-dock, .mascot-dock[data-shifted='true'] { z-index: 41; top: calc(var(--safe-top, 0px) + 16px); }
+  .mascot-button { width: 48px; height: 48px; }
+  /* Syllabus: the class switch moves over and lines up with it. */
+  body:has(.mascot-dock) .cls-corner { top: calc(var(--safe-top, 0px) + 18px); right: 74px; }
+  body:has(.mascot-dock) .cls-note--corner { top: calc(var(--safe-top, 0px) + 70px); right: 74px; }
+}

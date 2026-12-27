@@ -1,6 +1,6 @@
 /* ── Alpha Books, the shelf as data ──
    Pure and tested (`npm run test:books`). The student brings their own PDFs
-   (NCERT, modules, DPPs); the file never leaves the device (books/files.ts),
+   (NCERT, modules, DPPs); the file stays on the student's devices (books/files.ts),
    and what is here is everything about it that is not the file: its title,
    kind, cover, which pages are which syllabus chapter, and every mark made
    in it. Learn's store seals these records with the account's key, beside
@@ -63,6 +63,10 @@ export interface Book {
   updatedAt: number;
   lastOpenedAt?: number;
   deletedAt?: number;
+  /** Brought back on purpose, so it outlives the deletion on other devices (learn/merge.ts). */
+  restoredAt?: number;
+  /** On a tombstone: the same PDF was added on two devices, and this is the book that was kept. */
+  mergedInto?: string;
 }
 
 /** A rectangle as fractions of the page: [x, y, w, h], top-left origin. Survives any zoom. */
@@ -84,6 +88,7 @@ export interface BookMark {
   createdAt: number;
   updatedAt: number;
   deletedAt?: number;
+  restoredAt?: number;
 }
 
 /** Pages seen, as [from, to] runs (1-based, inclusive). */
@@ -234,7 +239,8 @@ export type AddBookResult =
   | { status: 'full'; shelf: Shelf };
 
 export const findByFingerprint = (s: Shelf, fingerprint: string): Book | undefined =>
-  Object.values(s.books).filter(b => b.fingerprint === fingerprint).sort((a, b) => Number(!!a.deletedAt) - Number(!!b.deletedAt) || b.updatedAt - a.updatedAt)[0];
+  Object.values(s.books).filter(b => b.fingerprint === fingerprint)
+    .sort((a, b) => Number(!!a.deletedAt) - Number(!!b.deletedAt) || Number(!!a.mergedInto) - Number(!!b.mergedInto) || b.updatedAt - a.updatedAt)[0];
 
 /* The same file twice is one book. A file removed within the last 60 days
    comes back as the book it was, marks and all: removing a PDF to free space
@@ -244,7 +250,8 @@ export const addBook = (s: Shelf, input: NewBook, id: string, now: number): AddB
   if (same && isLive(same)) return { status: 'exists', shelf: s, book: same };
   if (same) {
     const { deletedAt: _gone, ...rest } = same;
-    const book: Book = { ...rest, updatedAt: now };
+    const { mergedInto: _into, ...clean } = rest;
+    const book: Book = { ...clean, restoredAt: now, updatedAt: now };
     return { status: 'restored', shelf: { ...s, books: { ...s.books, [book.id]: book } }, book };
   }
   if (liveBooks(s).length >= BOOK_LIMITS.books) return { status: 'full', shelf: s };
@@ -288,10 +295,12 @@ export const updateBook = (s: Shelf, id: string, patch: BookPatch, now: number):
   return { ...s, books: { ...s.books, [id]: next } };
 };
 
+/* Opening is not an edit: `updatedAt` stays, or a book merely opened on one
+   device would beat a rename made on another. */
 export const touchBook = (s: Shelf, id: string, now: number): Shelf => {
   const b = s.books[id];
   if (!b || !isLive(b)) return s;
-  return { ...s, books: { ...s.books, [id]: { ...b, lastOpenedAt: now, updatedAt: now } } };
+  return { ...s, books: { ...s.books, [id]: { ...b, lastOpenedAt: now } } };
 };
 
 /** Tombstones the book. Its marks and progress stay, so the same file brings them back. */
@@ -344,7 +353,18 @@ export const restoreBookMark = (s: Shelf, id: string, now: number): Shelf => {
   const m = s.bookMarks[id];
   if (!m || isLive(m)) return s;
   const { deletedAt: _gone, ...rest } = m;
-  return { ...s, bookMarks: { ...s.bookMarks, [id]: { ...rest, updatedAt: now } } };
+  return { ...s, bookMarks: { ...s.bookMarks, [id]: { ...rest, restoredAt: now, updatedAt: now } } };
+};
+
+/** The book an id stands for now: a duplicate that was merged away points at the one kept. */
+export const followBook = (s: Shelf, id: string): string => {
+  let at = id;
+  for (let i = 0; i < 8; i++) {
+    const b = s.books[at];
+    if (!b?.deletedAt || !b.mergedInto || !s.books[b.mergedInto]) return at;
+    at = b.mergedInto;
+  }
+  return at;
 };
 
 /** A book's live marks in reading order. */
@@ -371,7 +391,13 @@ export const mergeRuns = (runs: PageRun[], add?: PageRun): PageRun[] => {
 export const pagesSeen = (runs: PageRun[], from = 1, to = Infinity): number =>
   runs.reduce((n, [a, b]) => n + Math.max(0, Math.min(b, to) - Math.max(a, from) + 1), 0);
 
-export interface ReadingUpdate { page: number; offset: number; seen?: PageRun | PageRun[] }
+export interface ReadingUpdate {
+  page: number;
+  offset: number;
+  seen?: PageRun | PageRun[];
+  /** The book is open but the reader has not moved: count the page as seen and keep the place already saved, which may be another device's. */
+  still?: boolean;
+}
 
 export const recordReading = (s: Shelf, bookId: string, u: ReadingUpdate, now: number): Shelf => {
   const book = s.books[bookId];
@@ -384,6 +410,10 @@ export const recordReading = (s: Shelf, bookId: string, u: ReadingUpdate, now: n
     ...(prev && isLive(prev) ? prev.seen : []),
     ...adds.map(r => [clampInt(r[0], 1, book.pages), clampInt(r[1], 1, book.pages)] as PageRun),
   ]);
+  if (u.still && prev && isLive(prev)) {
+    if (JSON.stringify(seen) === JSON.stringify(prev.seen)) return s;
+    return { ...s, bookProgress: { ...s.bookProgress, [bookId]: { ...prev, seen } } };
+  }
   const next: BookProgress = { bookId, page, offset: Math.round(offset * 1000) / 1000, seen, updatedAt: now };
   return { ...s, bookProgress: { ...s.bookProgress, [bookId]: next } };
 };
@@ -400,7 +430,8 @@ export const fractionRead = (p: BookProgress | undefined, from: number, to: numb
    tombstone is pruned, because nothing can open it any more. */
 export const pruneShelf = (s: Shelf, now: number): Shelf => {
   const fresh = (r: { deletedAt?: number }) => !r.deletedAt || now - r.deletedAt < BOOK_TOMBSTONE_MS;
-  const books = Object.fromEntries(Object.entries(s.books).filter(([, b]) => fresh(b)));
+  // A merged-away duplicate stays: links in notes and mistakes still name it.
+  const books = Object.fromEntries(Object.entries(s.books).filter(([, b]) => fresh(b) || !!b.mergedInto));
   const bookMarks = Object.fromEntries(Object.entries(s.bookMarks).filter(([, m]) => fresh(m) && m.bookId in books));
   const bookProgress = Object.fromEntries(Object.entries(s.bookProgress).filter(([, p]) => fresh(p) && p.bookId in books));
   return { books, bookMarks, bookProgress };
@@ -465,6 +496,8 @@ export const normalizeBook = (raw: unknown): Book | null => {
     updatedAt,
     ...(time(r.lastOpenedAt) ? { lastOpenedAt: time(r.lastOpenedAt) } : {}),
     ...(deletedAt ? { deletedAt } : {}),
+    ...(time(r.restoredAt) ? { restoredAt: time(r.restoredAt) } : {}),
+    ...(deletedAt && typeof r.mergedInto === 'string' && ID_RE.test(r.mergedInto) ? { mergedInto: r.mergedInto } : {}),
   };
 };
 
@@ -481,7 +514,7 @@ export const normalizeBookMark = (raw: unknown): BookMark | null => {
   const rects = Array.isArray(r.rects) ? r.rects.map(normalizeRect).filter((x): x is PageRect => !!x).slice(0, BOOK_LIMITS.rects) : [];
   const color = MARK_COLORS.includes(r.color as MarkColor) ? (r.color as MarkColor) : undefined;
   const note = cleanText(r.note, BOOK_LIMITS.note) || undefined;
-  const base = { id: r.id, bookId: r.bookId, kind, page: r.page, createdAt, updatedAt, ...(deletedAt ? { deletedAt } : {}) };
+  const base = { id: r.id, bookId: r.bookId, kind, page: r.page, createdAt, updatedAt, ...(deletedAt ? { deletedAt } : {}), ...(time(r.restoredAt) ? { restoredAt: time(r.restoredAt) } : {}) };
   if (kind === 'bookmark') return { ...base, ...(note ? { note } : {}) };
   if (kind === 'snip') {
     if (rects.length !== 1 && !deletedAt) return null;

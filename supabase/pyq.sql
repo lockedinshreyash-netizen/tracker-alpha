@@ -30,7 +30,7 @@
 -- ═══════════════════════════════════════════════════════════════════════════
 
 alter table public.user_features drop constraint if exists user_features_known;
-alter table public.user_features add constraint user_features_known check (feature in ('cbt', 'pyq'));
+alter table public.user_features add constraint user_features_known check (feature in ('cbt', 'pyq', 'assistant'));
 
 create table if not exists public.pyq_settings (
   id         smallint    primary key default 1 check (id = 1),
@@ -72,7 +72,7 @@ grant execute on function public.pyq_open() to authenticated;
 
 create table if not exists public.pyq_questions (
   id          uuid        primary key default gen_random_uuid(),
-  nta_id      text        not null unique check (nta_id ~ '^[0-9]{6,14}$'),
+  nta_id      text        not null unique check (nta_id ~ '^[0-9]{6,24}$'),
   paper       text        not null check (paper ~ '^[0-9]{4}-[0-9]{4}-S[12]$'),
   exam_date   date        not null,
   shift       smallint    not null check (shift in (1, 2)),
@@ -136,6 +136,7 @@ do $$
 declare c text;
 begin
   foreach c in array array[
+    'pyq_questions_nta_id_check',
     'pyq_questions_kind_check', 'pyq_questions_body_check', 'pyq_questions_figures_check', 'pyq_options_shape', 'pyq_answer_shape',
     'pyq_exam_known', 'pyq_source_known', 'pyq_nta_complete', 'pyq_label_len', 'pyq_year_range', 'pyq_tier_known'] loop
     execute format('alter table public.pyq_questions drop constraint if exists %I', c);
@@ -143,6 +144,8 @@ begin
 end $$;
 
 alter table public.pyq_questions
+  -- NTA's 2022 papers have ids up to 19 digits once the date is in front.
+  add constraint pyq_questions_nta_id_check  check (nta_id ~ '^[0-9]{6,24}$'),
   add constraint pyq_questions_kind_check    check (kind in ('mcq', 'multi', 'numerical')),
   add constraint pyq_questions_body_check    check (char_length(body) between 1 and 8000),
   add constraint pyq_questions_figures_check check (cardinality(figures) <= 12),

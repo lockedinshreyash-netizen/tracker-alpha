@@ -3,7 +3,7 @@
    the store, the model and the crypto arrive only with the Learn tab.
 
    Each account has its own IndexedDB database, `alpha-learn-<uid>`. There is
-   no cloud copy of the library, so sign-out does NOT delete it, unlike Notes:
+   no sure cloud copy of the library (sync may be off or behind), so sign-out does NOT delete it, unlike Notes:
    it deletes the cached key (`kv/key`) and leaves ciphertext behind. Signing
    back in fetches the key from the server and the library opens as it was.
    Deleting the account is the one time the database itself goes. */

@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { LearnStore, LockedError, type KeySource } from './store';
 import { KeyUnavailable } from './keys';
+import { LearnSync, type SyncApi } from './sync';
 
 export type LockWhy = 'offline' | 'unreachable' | 'not-set-up' | 'not-member' | 'signed-out' | 'wrong-key' | 'error';
 
@@ -27,7 +28,8 @@ const whyOf = (e: unknown): LockWhy => {
   return 'error';
 };
 
-export const useLearnStore = (owner: string | null, source: KeySource): { opened: Opened; retry: () => void } => {
+/** `api` is the other devices' meeting point (sync.ts), or null to stay on this one. */
+export const useLearnStore = (owner: string | null, source: KeySource, api: SyncApi | null = null): { opened: Opened; retry: () => void } => {
   const [opened, setOpened] = useState<Opened>(owner ? { kind: 'opening' } : { kind: 'locked', why: 'signed-out' });
   const [attempt, setAttempt] = useState(0);
 
@@ -38,20 +40,26 @@ export const useLearnStore = (owner: string | null, source: KeySource): { opened
     }
     let alive = true;
     let store: LearnStore | null = null;
+    let sync: LearnSync | null = null;
     setOpened({ kind: 'opening' });
     LearnStore.open(owner, source).then(
       s => {
         if (!alive) { s.close(); return; }
         store = s;
+        if (api) { sync = new LearnSync(s, api); sync.start(); }
         setOpened({ kind: 'open', store: s });
       },
       e => { if (alive) setOpened({ kind: 'locked', why: whyOf(e) }); },
     );
     return () => {
       alive = false;
-      store?.close();
+      const s = store;
+      // What was marked a moment ago still goes out: leaving the tab is not losing it.
+      if (sync) void sync.stop().finally(() => s?.close());
+      // After this commit: a book or lecture still on screen writes its place as it unmounts, which is after this runs.
+      else if (s) queueMicrotask(() => s.close());
     };
-    // `source` is a module function or a per-owner closure; the owner decides.
+    // `source` and `api` are a module function or a per-owner closure; the owner decides.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [owner, attempt]);
 

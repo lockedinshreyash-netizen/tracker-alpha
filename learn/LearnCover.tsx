@@ -161,7 +161,7 @@ export default function LearnCover({ dark, signedIn, onEnable }: Props) {
             <ul className="lcv-list">
               <li>Highlight, add notes, bookmark.</li>
               <li>Snip any question or figure.</li>
-              <li>The files never leave your device.</li>
+              <li>Your marks and your page follow you to every device.</li>
             </ul>
           </article>
         </div>
@@ -239,11 +239,11 @@ export default function LearnCover({ dark, signedIn, onEnable }: Props) {
           </div>
           <div className="lcv-tile is-wide">
             <h3>Private by design.</h3>
-            <p>Your PDFs never leave your device. Your shelf is locked to your account. Alpha never sees what you watch or read.</p>
+            <p>Your PDFs go straight between your own devices, never onto our servers. Your shelf syncs locked, and only your account opens it in Alpha.</p>
             <div className="lcv-locks" aria-hidden="true">
               <span><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><rect x="5" y="10" width="14" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg> Locked to you</span>
-              <span><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><rect x="6" y="2.5" width="12" height="19" rx="2.5" /><path d="M10.5 18.5h3" /></svg> Files stay on this device</span>
-              <span><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14" /></svg> Nothing uploaded</span>
+              <span><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><rect x="6" y="2.5" width="12" height="19" rx="2.5" /><path d="M10.5 18.5h3" /></svg> Files stay on your devices</span>
+              <span><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14" /></svg> No PDF on our servers</span>
             </div>
           </div>
         </div>
@@ -259,7 +259,7 @@ export default function LearnCover({ dark, signedIn, onEnable }: Props) {
           <li>
             <span className="lcv-n">1</span>
             <h3>Turn on Learn.</h3>
-            <p>One tap. Your shelf is made on this device and locked to your account.</p>
+            <p>One tap. Your shelf is locked to your account and opens on every device.</p>
           </li>
           <li>
             <span className="lcv-n">2</span>
@@ -283,7 +283,7 @@ export default function LearnCover({ dark, signedIn, onEnable }: Props) {
 
       <p className="lcv-fine">
         Videos play from YouTube, under the <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer">YouTube Terms of Service</a>.
-        YouTube sees what you play. PDFs you add are your own copies and stay on your device. <a href="/privacy/">Privacy</a>
+        YouTube sees what you play. PDFs you add are your own copies and stay on your devices. <a href="/privacy/">Privacy</a>
       </p>
     </div>
   );

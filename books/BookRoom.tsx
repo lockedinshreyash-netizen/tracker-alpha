@@ -317,6 +317,20 @@ export default function BookRoom({ store, book, startPage, dark: _dark, onClose,
   const pagesRef = useRef<HTMLDivElement>(null);
   const seenRef = useRef<PageRun[]>([]);
   const savedRef = useRef<{ page: number; runs: string }>({ page: 0, runs: '' });
+  /* Where the book opened, until the reader moves off it. A book merely left
+     open must not stamp its old place over newer reading on another device. */
+  const openedAt = useRef<{ page: number; offset: number } | null>(null);
+  const currentRef = useRef(1);
+  currentRef.current = current;
+  /** When the reader last moved here, to tell another device's news from their own. */
+  const movedAt = useRef(0);
+  const notePlace = useCallback((page: number, offset: number) => {
+    const o = openedAt.current;
+    if (o && page === o.page && Math.abs(offset - o.offset) < 0.15) return;
+    openedAt.current = null;
+    movedAt.current = Date.now();
+    try { localStorage.setItem(posKey(book.id), JSON.stringify({ page, offset, at: movedAt.current })); } catch { /* full */ }
+  }, [book.id]);
   const offsetRef = useRef(0);
   const restoredRef = useRef(false);
 
@@ -398,7 +412,7 @@ export default function BookRoom({ store, book, startPage, dark: _dark, onClose,
     void (async () => {
       try {
         const blob = await getFile(owner, book.fingerprint);
-        if (!blob) { if (live) setFailed("This book's file isn't on this device. Add the same PDF from the shelf."); return; }
+        if (!blob) { if (live) setFailed("This book's PDF isn't on this device yet. Open it from Learn → Books to get it."); return; }
         const d = await openPdf(await blob.arrayBuffer());
         opened = d;
         if (!live) { void d.destroy(); return; }
@@ -511,8 +525,8 @@ export default function BookRoom({ store, book, startPage, dark: _dark, onClose,
     host.dataset.current = String(page);
     setCurrent(page);
     seenRef.current = mergeRuns(seenRef.current, [page, page]);
-    try { localStorage.setItem(posKey(book.id), JSON.stringify({ page, offset: offsetRef.current, at: Date.now() })); } catch { /* full */ }
-  }, [doc, book.id, paged]);
+    notePlace(page, offsetRef.current);
+  }, [doc, notePlace, paged]);
 
   /** Set while the room itself scrolls (opening, jumping, zooming), so the chrome is not hidden by it. */
   const jumpingRef = useRef(false);
@@ -543,11 +557,11 @@ export default function BookRoom({ store, book, startPage, dark: _dark, onClose,
 
   // In a paged layout the page in front is the place: recorded as it changes.
   useEffect(() => {
-    if (!paged || !doc) return;
+    if (!paged || !doc || !restoredRef.current) return;
     offsetRef.current = 0;
     for (const p of views[viewIndex] ?? []) seenRef.current = mergeRuns(seenRef.current, [p, p]);
-    try { localStorage.setItem(posKey(book.id), JSON.stringify({ page: current, offset: 0, at: Date.now() })); } catch { /* full */ }
-  }, [paged, doc, current, viewIndex, views, book.id]);
+    notePlace(current, 0);
+  }, [paged, doc, current, viewIndex, views, notePlace]);
 
   const turning = useRef(false);
   /** Turn one view forward or back, sliding the track a stage's width. */
@@ -575,6 +589,9 @@ export default function BookRoom({ store, book, startPage, dark: _dark, onClose,
     scrollRef.current?.scrollTo({ top: 0, left: 0 });
   }, [paged, scrollToPage, doc, book.pages, views]);
 
+  const jumpRef = useRef(jump);
+  jumpRef.current = jump;
+
   /* Open where the student was: the newer of this device's place and the account's, unless asked for a page. */
   useLayoutEffect(() => {
     if (!doc || restoredRef.current) return;
@@ -585,7 +602,9 @@ export default function BookRoom({ store, book, startPage, dark: _dark, onClose,
       ? { page: startPage, offset: 0 }
       : mine && (!theirs || mine.at >= theirs.updatedAt) ? mine : theirs ? { page: theirs.page, offset: theirs.offset } : { page: 1, offset: 0 };
     const page = Math.min(doc.numPages, Math.max(1, pos.page));
-    setCurrent(page);
+    // A page asked for by a link is a move; the saved place is not. The paged layouts have no offset.
+    openedAt.current = startPage ? null : { page: paged ? views[viewIndexOf(views, page)][0] : page, offset: paged ? 0 : pos.offset };
+    if (openedAt.current && paged && openedAt.current.page !== page) setCurrent(openedAt.current.page); else setCurrent(page);
     if (!paged) requestAnimationFrame(() => scrollToPage(page, pos.offset));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc]);
@@ -629,10 +648,30 @@ export default function BookRoom({ store, book, startPage, dark: _dark, onClose,
     const runs = JSON.stringify(seenRef.current);
     if (savedRef.current.page === current && savedRef.current.runs === runs) return;
     savedRef.current = { page: current, runs };
-    store.recordReading(book.id, { page: current, offset: offsetRef.current, seen: seenRef.current });
+    store.recordReading(book.id, { page: current, offset: offsetRef.current, seen: seenRef.current, still: !!openedAt.current });
   }, [store, book.id, current]);
+
+  /* Reading went on somewhere else while this was open: offer that page, never jump to it. */
+  const farAt = useRef(0);
+  const place = lib.bookProgress[book.id];
+  useEffect(() => {
+    if (!doc || !place || place.deletedAt) return;
+    const first = farAt.current === 0;
+    if (place.updatedAt <= farAt.current) return;
+    farAt.current = place.updatedAt;
+    // What was already saved when the book opened, and this device's own writes, are not news.
+    if (first || place.updatedAt <= movedAt.current || place.page === currentRef.current || place.page === savedRef.current.page) return;
+    const { page, offset } = place;
+    setToast({ text: `You're on page ${page} on your other device.`, action: { label: 'Go there', run: () => jumpRef.current(page, offset) } });
+  }, [doc, place]);
   const flushRef = useRef(flush);
   flushRef.current = flush;
+  // Settled on a page for a few seconds: the other devices hear of it.
+  useEffect(() => {
+    if (!restoredRef.current) return;
+    const id = window.setTimeout(() => flushRef.current(), 4000);
+    return () => window.clearTimeout(id);
+  }, [current]);
   useEffect(() => {
     const id = window.setInterval(() => flushRef.current(), 30_000);
     const onHide = () => { if (document.visibilityState === 'hidden') flushRef.current(); };
@@ -900,7 +939,7 @@ export default function BookRoom({ store, book, startPage, dark: _dark, onClose,
 
   useEffect(() => {
     if (!toast) return;
-    const id = window.setTimeout(() => setToast(null), toast.undo ? 6000 : 2500);
+    const id = window.setTimeout(() => setToast(null), toast.undo || toast.action ? 7000 : 2500);
     return () => window.clearTimeout(id);
   }, [toast]);
 

@@ -26,6 +26,9 @@ if (import.meta.env.DEV && params.get('share') === 'debug') {
 } else if (import.meta.env.DEV && params.get('cbt') === 'debug') {
   // The CBT exam, review and error test on a fixture bank, no database.
   import('./cbt/DebugCbt').then(({ default: DebugCbt }) => ReactDOM.createRoot(rootElement).render(<DebugCbt />));
+} else if (import.meta.env.DEV && params.get('assistant') === 'debug') {
+  // Ask Alpha on made-up students with canned answers, no key and no network.
+  import('./assistant/DebugAssistant').then(({ default: DebugAssistant }) => ReactDOM.createRoot(rootElement).render(<DebugAssistant />));
 } else if (import.meta.env.DEV && params.get('decks') === 'debug') {
   // Alpha Decks' review, editor and import preview on fixture cards, no database.
   import('./decks/DebugDecks').then(({ default: DebugDecks }) => ReactDOM.createRoot(rootElement).render(<DebugDecks />));
@@ -53,6 +56,9 @@ if (import.meta.env.DEV && params.get('share') === 'debug') {
 } else if (import.meta.env.DEV && params.get('access') === 'debug') {
   // Invite-only: every Gate state, the member card and Console → Access, on in-memory RPCs.
   import('./access/DebugAccess').then(({ default: DebugAccess }) => ReactDOM.createRoot(rootElement).render(<DebugAccess />));
+} else if (import.meta.env.DEV && params.get('learn') === 'sync') {
+  // Two devices side by side: the shelf syncing and a PDF crossing, no database.
+  import('./learn/DebugSync').then(({ default: DebugSync }) => ReactDOM.createRoot(rootElement).render(<DebugSync />));
 } else if (import.meta.env.DEV && params.get('learn') === 'debug') {
   // Alpha Video on its own: the YouTube player, its controls and keys, every error, the link reader.
   import('./video/DebugVideo').then(({ default: DebugVideo }) => ReactDOM.createRoot(rootElement).render(<DebugVideo />));

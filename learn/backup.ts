@@ -1,6 +1,6 @@
 /* ── Backing up the shelf ──
-   The library has no cloud copy, so the student's own file is the recovery
-   path: a browser that clears site data, Safari's seven-day eviction for a
+   The shelf syncs (sync.ts), but a student's own file is the recovery path that
+   needs no account and no server: a browser that clears site data, Safari's seven-day eviction for a
    site not added to the home screen, a new laptop. The file is plain JSON on
    purpose, so it opens without Alpha or Alpha's key, and the screen says so
    before it is saved.

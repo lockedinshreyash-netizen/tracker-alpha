@@ -27,7 +27,9 @@
     "test:mocks": "node scripts/test-decks.mjs mocks",
     "test:cbt": "node scripts/test-decks.mjs cbt",
     "test:books": "node scripts/test-decks.mjs books",
-    "test:campus": "node scripts/test-decks.mjs campus"
+    "test:campus": "node scripts/test-decks.mjs campus",
+    "test:assistant": "node scripts/test-decks.mjs assistant",
+    "assistant:try": "esbuild scripts/assistant/try.ts --bundle --platform=node --format=esm --jsx=automatic --log-level=warning | node --input-type=module"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.117.0",

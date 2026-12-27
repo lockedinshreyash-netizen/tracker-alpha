@@ -4,14 +4,14 @@
    the result and puts it on disk. Nothing here touches IndexedDB, the network
    or the clock (callers pass `now` and fresh ids).
 
-   Shaped for a sync that does not exist yet: every record has a random id and
-   an `updatedAt`, and a delete is a dated tombstone (`deletedAt`) rather than
-   a missing row, so a future merge by id can never bring back something
-   another device removed. Tombstones are pruned after 60 days, like the
+   Shaped for syncing (learn/merge.ts, learn/sync.ts): every record has a
+   random id and an `updatedAt`, and a delete is a dated tombstone
+   (`deletedAt`) rather than a missing row, so a merge by id never brings back
+   something another device removed. Tombstones are pruned after 60 days, like the
    reader's. */
 
 import {
-  emptyShelf, normalizeBook, normalizeBookMark, normalizeBookProgress, pruneShelf, shelfFrom,
+  emptyShelf, findByFingerprint, followBook, normalizeBook, normalizeBookMark, normalizeBookProgress, pruneShelf, shelfFrom,
   type Book, type BookMark, type BookProgress, type Shelf,
 } from '../books/model';
 
@@ -130,7 +130,7 @@ export const codeOf = (l: Pick<Lecture, 'subject' | 'catalogueNo'>): string => c
 /* The counter, or the highest number on any lecture of that subject, dead ones
    included: a number once printed on a case is never printed on another, even
    if the counter was lost in an import. */
-const nextNumber = (lib: Library, subject: LearnSubject): number => {
+export const nextNumber = (lib: Library, subject: LearnSubject): number => {
   const code = CODE_OF[subject];
   const used = Object.values(lib.lectures).filter(l => l.subject === subject).map(l => l.catalogueNo);
   return Math.max(lib.counters[code] ?? 0, ...used, 0) + 1;
@@ -725,7 +725,7 @@ export const importLibrary = (lib: Library, raw: unknown, now: number): ImportRe
   const bookRemap = new Map<string, string>();
   for (const b of take(src.books, normalizeBook)) {
     if (b.deletedAt) continue;
-    const mine = out.books[b.id] ?? Object.values(out.books).find(x => x.fingerprint === b.fingerprint);
+    const mine = out.books[followBook(out, b.id)] ?? findByFingerprint(out, b.fingerprint);
     if (mine) {
       bookRemap.set(b.id, mine.id);
       if (isLive(mine) && b.updatedAt > mine.updatedAt) {

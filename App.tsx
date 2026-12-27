@@ -95,6 +95,10 @@ import { FESTIVE_LABEL, useFestiveOptOut, useFestiveTheme } from './festive/useF
 const FestiveLayer = React.lazy(() => import('./festive/FestiveLayer'));
 /* Lazy: only someone with a campus, or looking for one, downloads these. */
 const DEV_CAMPUS = import.meta.env.DEV ? devCampus() : undefined;
+const AssistantPanel = React.lazy(() => import('./assistant/ChatPanel'));
+const AssistantMascot = React.lazy(() => import('./assistant/Mascot'));
+/* DEV: `?assistant=on` draws the slime without the grant; the server still refuses to answer. */
+const ASSISTANT_DEV = import.meta.env.DEV && new URLSearchParams(window.location.search).get('assistant') === 'on';
 const CampusLayer = React.lazy(() => import('./campus/CampusLayer'));
 const CampusHello = React.lazy(() => import('./campus/CampusHello'));
 const CampusCollection = React.lazy(() => import('./campus/CampusCollection'));
@@ -125,6 +129,7 @@ import type { ErrorDraft } from './mocks/ErrorForm';
 import type { BookLinks, BookSource } from './books/links';
 import { useActivityPing } from './analytics/useActivityPing';
 import { forgetAnalyticsOnDevice } from './analytics/track';
+import { forgetAssistantOnDevice } from './assistant/forget';
 import { deleteAccount } from './account/deleteAccount';
 import { useAccess } from './access/useAccess';
 import { accessLive } from './access/cutover';
@@ -323,6 +328,10 @@ const App: React.FC = () => {
      is re-checked by RLS. See supabase/cbt.sql. */
   const cbtEnabled = useFeature(user, 'cbt');
   const pyqOpen = usePyq(user);
+  /* The assistant, a private test (supabase/assistant.sql): draws the slime
+     in the corner and nothing else; the server asks again on every message. */
+  const assistantOn = useFeature(user, 'assistant') || ASSISTANT_DEV;
+  const [assistantOpen, setAssistantOpen] = useState(false);
 
   /* ── App-wide announcements ──
      Checked on the way into Today and nowhere else, which is the whole
@@ -790,6 +799,7 @@ const App: React.FC = () => {
     forgetDecksOnDevice();
     forgetNotesOnDevice();
     forgetAnalyticsOnDevice();
+    forgetAssistantOnDevice();
   };
 
   const handleSignOut = async () => {
@@ -975,6 +985,17 @@ const App: React.FC = () => {
       return next;
     });
   }, []);
+
+  /* While Learn is on, this tab can hand the student's other device a PDF it is
+     missing (books/transfer.ts), whatever screen it is on. */
+  useEffect(() => {
+    const uid = user?.id;
+    if (!uid || !learnEnabled || !syncSettled) return;
+    let alive = true;
+    let stop: (() => void) | null = null;
+    import('./books/transfer').then(m => { if (alive) stop = m.startFileHub(uid); }, () => undefined);
+    return () => { alive = false; stop?.(); };
+  }, [user?.id, learnEnabled, syncSettled]);
 
   /* What a book's reading room may reach (books/links.ts): a deck on the
      account, the chapter's notes page, the error notebook. */
@@ -3070,6 +3091,20 @@ const App: React.FC = () => {
         <ClassSwitch placement="corner" dark={theme === 'dark'} value={state.currentClass} onChange={setCurrentClass} />
       )}
 
+      {/* The assistant's slime, top-right on every tab (assistant/Mascot.tsx).
+          On Syllabus it shares the corner with the class switch. Same suppression as
+          the gear; quieter while a session is on the clock. */}
+      {assistantOn && showLanding === false && !showOnboarding && !isBookOpen && !celebration && streakMoment === null && !sharePeriod && !showExamLaunch && !showCampusHello && !checkBusy && !campusOpen && (
+        <React.Suspense fallback={null}>
+          <AssistantMascot
+            dark={theme === 'dark'}
+            calm={sessionArmed}
+            shifted={activeTab === 'Syllabus' && !profileCtl.routeHandle}
+            onOpen={() => setAssistantOpen(true)}
+          />
+        </React.Suspense>
+      )}
+
       {/* The gear, bottom-right, and the glass pane of quick settings it opens.
           It replaced the web-style header that held the same switches above
           every tab. Same suppression as the feedback launcher. */}
@@ -3202,6 +3237,12 @@ const App: React.FC = () => {
 
       {/* Nothing renders until the chunk arrives; the fallback is deliberately
           nothing, because a flash of skeleton behind a scrim reads as a fault. */}
+      {assistantOpen && assistantOn && (user || ASSISTANT_DEV) && (
+        <React.Suspense fallback={null}>
+          <AssistantPanel state={state} dark={theme === 'dark'} owner={user?.id ?? 'dev'} onClose={() => setAssistantOpen(false)} />
+        </React.Suspense>
+      )}
+
       {sharePeriod && (
         <React.Suspense fallback={null}>
           <ShareModal

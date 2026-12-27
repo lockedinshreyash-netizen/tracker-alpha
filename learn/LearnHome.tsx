@@ -1,7 +1,7 @@
 /* ── Learn, switched on ──
    Opens this account's library (useLearnStore) and shows one of three things:
-   the shelf, a lecture, or why the shelf is locked. The library is device-
-   local and encrypted; nothing here touches AppState.
+   the shelf, a lecture, or why the shelf is locked. The library is local
+   first and encrypted, and syncs by itself (sync.ts); nothing here touches AppState.
 
    The shelf is one row per subject, oldest number first, each row a ledge of
    cases you can scroll sideways on a phone. A case is a button: the whole
@@ -18,13 +18,14 @@ import EditSheet from './EditSheet';
 import { discoverEnabled } from './discover/api';
 import { useLearnStore, type LockWhy } from './useLearnStore';
 import { serverKeySource } from './keys';
+import { serverSync } from './sync';
 import { devKeyOn, devKeySource } from './devKey';
 import { forgetLearnLibrary } from './forget';
 import { askToPersist, readBackup, saveBackup } from './backup';
-import type { LearnStore } from './store';
+import type { LearnStore, SyncState } from './store';
 import { Cover } from '../books/Cover';
 import type { BookLinks } from '../books/links';
-import { sectionsFor, fractionRead, type Book, type Section } from '../books/model';
+import { followBook, sectionsFor, fractionRead, type Book, type Section } from '../books/model';
 import { SUBJECTS, chapterName, codeOf, collectionsInOrder, coverArt, displayTitle, isComplete, live, watchedFraction, type Lecture } from './model';
 import type { ChapterProgress, ExamPreference, Subject, TimerState } from '../types';
 import type { OtherSession } from './SessionStrip';
@@ -69,7 +70,8 @@ export default function LearnHome({ user, dark, examPreference, currentClass, on
   const dev = import.meta.env.DEV && devKeyOn();
   const owner = user?.id ?? (dev ? 'dev-guest' : null);
   const source = useMemo(() => (dev && owner ? devKeySource(owner) : serverKeySource), [dev, owner]);
-  const { opened, retry } = useLearnStore(owner, source);
+  const api = useMemo(() => (dev || !user?.id ? null : serverSync(user.id)), [dev, user?.id]);
+  const { opened, retry } = useLearnStore(owner, source, api);
 
   if (opened.kind === 'opening') return <div className="h-[60vh]" aria-busy="true" />;
   if (opened.kind === 'locked') {
@@ -231,7 +233,8 @@ const Shelf = ({ store, dark, examPreference, currentClass, onDisable, session, 
     />
   );
 
-  const readingBook = reading ? lib.books[reading.id] : null;
+  // The same PDF added on two devices becomes one book; a link to the other still opens it.
+  const readingBook = reading ? lib.books[followBook(lib, reading.id)] : null;
   if (readingBook && !readingBook.deletedAt) {
     return (
       <Suspense fallback={<div className="fixed inset-0 z-[100] bg-[#0B0B0D]" aria-busy="true" />}>
@@ -488,8 +491,8 @@ const ChapterShelf = ({ chapterKey, lectures, dark, renderCase, books, renderBoo
 };
 
 /* ── The foot of the shelf: where it lives, the backup, the off switch ──
-   The library has no copy anywhere but this device, so the backup is said
-   plainly and offered here, and restore is offered even on an empty shelf
+   The line says whether the shelf reaches the student's other devices. The
+   backup is still offered here, and restore is offered even on an empty shelf
    (a new laptop, a cleared browser). Backing up shows one line first: the
    file is not locked. */
 
@@ -498,6 +501,14 @@ interface FooterProps {
   dark: boolean;
   onDisable: () => void;
 }
+
+const SYNC_LINE: Record<SyncState, string> = {
+  off: 'Saved on this device only. Locked to your account.',
+  syncing: 'Syncing with your other devices…',
+  synced: 'Synced to every device you sign in on.',
+  offline: "Saved on this device. It syncs when you're back online.",
+  error: "Saved on this device. Couldn't sync just now. Trying again soon.",
+};
 
 const ShelfFooter = ({ store, dark, onDisable }: FooterProps) => {
   const t = tokens(dark);
@@ -537,7 +548,7 @@ const ShelfFooter = ({ store, dark, onDisable }: FooterProps) => {
     <footer className={`space-y-3 pt-2 text-[12px] font-ui ${t.faint}`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span>
-          {status.error ? `Couldn't save on this device: ${status.error}` : 'Saved on this device only. Locked to your account.'}
+          {status.error ? `Couldn't save on this device: ${status.error}` : SYNC_LINE[status.sync]}
           {status.unreadable ? ` ${status.unreadable} damaged ${status.unreadable === 1 ? 'entry was' : 'entries were'} skipped.` : ''}
         </span>
         <span className="flex flex-wrap items-center gap-4">
@@ -546,7 +557,7 @@ const ShelfFooter = ({ store, dark, onDisable }: FooterProps) => {
           <button
             type="button"
             className="underline underline-offset-2 hover:opacity-80"
-            onClick={() => { if (window.confirm('Turn off Learn? Your shelf stays on this device.')) onDisable(); }}
+            onClick={() => { if (window.confirm('Turn off Learn? Your shelf is kept.')) onDisable(); }}
           >
             Turn off Learn
           </button>

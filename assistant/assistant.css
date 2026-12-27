@@ -1,0 +1,70 @@
+/* ── Ask Alpha ── scoped .as; the glass itself is ui/LiquidGlass.tsx.
+   No opacity or filter on .as or .as-scrim's parent: the glass would lose
+   the page it refracts. */
+.as {
+  --as-ink: #f4f4f5; --as-muted: #a1a1aa; --as-line: rgba(255, 255, 255, 0.1);
+  --as-veil: rgba(16, 16, 20, 0.62); --as-soft: rgba(255, 255, 255, 0.08);
+  --as-me: #f4f4f5; --as-me-ink: #18181b; --as-warn: #fbbf24;
+  position: fixed; inset: 0; z-index: 110; display: flex; align-items: center; justify-content: center;
+  padding: 24px 16px; font-family: var(--font-ui, 'Satoshi', system-ui, sans-serif); color: var(--as-ink);
+}
+.as[data-theme='light'] {
+  --as-ink: #18181b; --as-muted: #63636b; --as-line: rgba(0, 0, 0, 0.09);
+  --as-veil: rgba(255, 255, 255, 0.8); --as-soft: rgba(0, 0, 0, 0.05);
+  --as-me: #18181b; --as-me-ink: #fff; --as-warn: #92580a;
+}
+.as-scrim { position: absolute; inset: -100vh 0; background: rgba(0, 0, 0, 0.45); }
+.as-panel { position: relative; width: min(600px, 100%); height: min(680px, 100%); display: flex; flex-direction: column; overflow: hidden; color: var(--as-ink); }
+.as-head, .as-body, .as-foot { position: relative; background: var(--as-veil); }
+.as button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+.as button:disabled { cursor: default; opacity: 0.4; }
+.as :focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.as textarea:focus-visible { outline: none; }
+
+.as-head { display: flex; align-items: center; gap: 10px; padding: 14px 12px 14px 20px; border-bottom: 1px solid var(--as-line); }
+.as-title { font-size: 16px; font-weight: 700; }
+.as-tag { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--as-soft); color: var(--as-muted); }
+.as-gap { flex: 1; }
+.as .as-link { font-size: 12px; font-weight: 700; color: var(--as-muted); padding: 6px 4px; white-space: nowrap; }
+.as .as-link:hover { color: var(--as-ink); }
+.as .as-x { width: 40px; height: 40px; border-radius: 99px; display: grid; place-items: center; color: var(--as-muted); }
+.as .as-x:hover { background: var(--as-soft); color: var(--as-ink); }
+
+.as-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 20px; }
+.as-empty { padding: 12px 0; }
+.as-hello { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; margin: 0 0 8px; }
+.as-sub { font-size: 14px; line-height: 1.5; color: var(--as-muted); margin: 0 0 20px; max-width: 44ch; }
+.as-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.as .as-chips button { font-size: 14px; font-weight: 600; padding: 10px 14px; border-radius: 99px; background: var(--as-soft); }
+.as .as-chips button:hover { box-shadow: inset 0 0 0 1px var(--as-muted); }
+
+.as-log { display: flex; flex-direction: column; gap: 14px; }
+.as-turn { max-width: 86%; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+.as-turn p { margin: 0; white-space: pre-wrap; }
+.as-user { align-self: flex-end; background: var(--as-me); color: var(--as-me-ink); padding: 9px 14px; border-radius: 18px 18px 5px 18px; }
+.as-assistant { align-self: flex-start; }
+.as-turn small { display: block; margin-top: 6px; font-size: 12px; color: var(--as-warn); }
+.as-help { max-width: 100%; padding: 16px; border-radius: 16px; background: var(--as-soft); }
+.as-calls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.as-calls a { font-size: 14px; font-weight: 700; padding: 10px 16px; border-radius: 99px; background: var(--as-me); color: var(--as-me-ink); text-decoration: none; }
+/* The slime, reading, until the answer is here. */
+.as-wait { --px: 3; padding: 4px 0; }
+.as-slime { --px: 2; margin: -10px -4px -6px -10px; }
+.as-fail { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 14px; font-size: 13px; color: var(--as-muted); }
+.as .as-fail button { font-weight: 700; color: var(--as-ink); text-decoration: underline; text-underline-offset: 3px; padding: 6px 0; }
+.as-facts p { font-size: 13px; color: var(--as-muted); margin: 0 0 12px; }
+.as-facts pre { font-family: ui-monospace, monospace; font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+
+.as-foot { padding: 12px 16px 10px; border-top: 1px solid var(--as-line); }
+.as-box { display: flex; align-items: flex-end; gap: 8px; padding: 5px 5px 5px 16px; border-radius: 22px; background: var(--as-soft); }
+/* 16px: anything smaller makes an iPhone zoom in on focus. */
+.as-box textarea { flex: 1; min-width: 0; resize: none; border: 0; outline: none; background: none; color: inherit; font: inherit; font-size: 16px; line-height: 1.4; padding: 6px 0; scrollbar-width: none; }
+.as-box textarea::placeholder { color: var(--as-muted); }
+.as .as-send { flex: none; width: 36px; height: 36px; border-radius: 99px; display: grid; place-items: center; background: #e10600; color: #fff; }
+.as-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 4px; font-size: 12px; color: var(--as-muted); }
+
+@media (max-width: 640px) {
+  .as { align-items: flex-end; padding: 8px; padding-top: calc(8px + var(--safe-top, 0px)); padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+  .as-body { padding: 16px; }
+  .as-foot { padding: 10px 12px 8px; }
+}

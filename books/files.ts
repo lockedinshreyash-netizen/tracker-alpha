@@ -16,7 +16,8 @@
 
    The bytes are not encrypted. They are the student's own copy of a book,
    and sealing 100 MB on every open would make a phone wait. The privacy
-   policy says so. Nothing here is ever uploaded. */
+   policy says so. Nothing here is stored on a server: a file reaches the
+   student's other device straight from this one (books/transfer.ts). */
 
 import { booksDbName, trackLearnConnection, untrackLearnConnection } from '../learn/forget';
 
@@ -113,6 +114,9 @@ export const getFile = (owner: string, fingerprint: string): Promise<Blob | null
     return row?.blob ?? null;
   });
 
+export const hasFile = (owner: string, fingerprint: string): Promise<boolean> =>
+  withDb(owner, async db => (await wrap(db.transaction(FILES).objectStore(FILES).count(fingerprint))) > 0);
+
 /** Which files are on this device, without reading any of them. */
 export const filesOnDevice = (owner: string): Promise<Set<string>> =>
   withDb(owner, async db => new Set((await wrap(db.transaction(FILES).objectStore(FILES).getAllKeys())) as string[]));
@@ -186,6 +190,29 @@ export const saveAnnotations = (owner: string, row: { bookId: string }): Promise
       if (e instanceof DOMException && e.name === 'QuotaExceededError') throw new StorageFullError();
       throw e;
     }
+  });
+
+/* The same PDF was added on two devices and is one book now (learn/merge.ts):
+   what was drawn here under the id that went moves to the id that stayed.
+   Where both have drawings, both are kept. Doing it twice changes nothing. */
+export const rekeyBook = (owner: string, from: string, to: string): Promise<void> =>
+  withDb(owner, async db => {
+    const tx = db.transaction([BOARDS, ANNOTATIONS, BOARD_IMAGES], 'readwrite');
+    const join = async (store: string, list: 'strokes' | 'items') => {
+      const s = tx.objectStore(store);
+      const old = (await wrap(s.get(from))) as Record<string, unknown> | undefined;
+      if (!old) return;
+      const cur = (await wrap(s.get(to))) as Record<string, unknown> | undefined;
+      const rows = (r?: Record<string, unknown>) => (Array.isArray(r?.[list]) ? r![list] : []) as { id?: string }[];
+      const have = new Set(rows(cur).map(x => x.id));
+      s.put({ ...(cur ?? old), bookId: to, [list]: [...rows(cur), ...rows(old).filter(x => !have.has(x.id))] });
+      s.delete(from);
+    };
+    await join(BOARDS, 'strokes');
+    await join(ANNOTATIONS, 'items');
+    const pics = tx.objectStore(BOARD_IMAGES);
+    for (const row of (await wrap(pics.index('bookId').getAll(from))) as { id: string }[]) pics.put({ ...row, bookId: to });
+    await done(tx);
   });
 
 /* A diagram on a board: the picture is kept apart from the board's row, which only names it. */

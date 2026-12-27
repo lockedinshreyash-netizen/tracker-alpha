@@ -71,7 +71,7 @@ The 2022 papers and one 2023 key are titled "PROVISIONAL FINAL KEY" by NTA.
 | `CK0607/2025-Jee-Mains-Question` | Apache-2.0 | used to check answers and name shifts |
 | `daman1209arora/jeebench` | MIT | 479 JEE Advanced questions |
 
-708 kept, 128 held out. `report.json` gives the reason for each: maybe already one of NTA's own, needs a picture, the answers disagree, or a formula doesn't render (`check_tex.mjs`). `open_tags.json` holds the chapter tags for the Maths ones; that tagger scored about 93% on questions it could be checked against. JEE Advanced questions carry no chapter. Credits shown in the app are in `cbt/sources.ts`.
+708 kept, 128 held out. `report.json` gives the reason for each: maybe already one of NTA's own, needs a picture, the answers disagree, or a formula doesn't render (`check_tex.mjs`). `open_tags.json` holds the chapter tags, made on the Mac with no model calls. The JEE Main Maths tagger scored about 93% on questions it could be checked against. 158 of the 479 JEE Advanced questions have a chapter: only the confident ones, where 38 of 40 read by eye looked right. Credits shown in the app are in `cbt/sources.ts`.
 
 Not used: `eQOURSE/*` (both private or gone, 401) and `Samkarya/online-exam-questions` (its licence bans commercial use).
 

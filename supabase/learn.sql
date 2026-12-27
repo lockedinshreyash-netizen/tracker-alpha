@@ -2,7 +2,8 @@
 -- Alpha Learn — the library key
 -- ═══════════════════════════════════════════════════════════════════════════
 --
--- A student's lecture library never leaves their device (learn/store.ts): the
+-- A student's lecture library is local first (learn/store.ts), and its sealed
+-- rows sync between their devices through learn_sync.sql: the
 -- lectures, bookmarks, notes and progress live in IndexedDB, each record
 -- sealed with AES-GCM (learn/crypto.ts). This file holds the one thing the
 -- server keeps for it: each account's 256-bit key.
@@ -14,7 +15,7 @@
 --   - deleting the account deletes the key (on delete cascade), and every copy
 --     of the library on every device becomes unreadable for good.
 --
--- The server never sees the library, only the key. Staff with database access
+-- The server holds the key, and with learn_sync.sql the sealed rows. Staff with database access
 -- can read keys and nothing they would open. The key is made on the first
 -- device (crypto.getRandomValues) and kept only if the account has none yet,
 -- so two devices starting at once agree on one key. No pgcrypto.

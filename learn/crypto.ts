@@ -71,6 +71,23 @@ export const verifyCheck = async (key: CryptoKey, sealed: Sealed): Promise<boole
 export const isSealed = (v: unknown): v is Sealed =>
   !!v && typeof v === 'object' && (v as Sealed).iv instanceof Uint8Array && (v as Sealed).data instanceof ArrayBuffer;
 
+/* One string for the server (learn/sync.ts): the IV, then the ciphertext, base64. */
+export const packSealed = ({ iv, data }: Sealed): string => {
+  const bytes = new Uint8Array(iv.byteLength + data.byteLength);
+  bytes.set(iv);
+  bytes.set(new Uint8Array(data), iv.byteLength);
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(s);
+};
+
+export const unpackSealed = (b64: string): Sealed => {
+  const bin = atob(b64);
+  const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+  if (bytes.length <= IV_BYTES) throw new Error('too short');
+  return { iv: bytes.slice(0, IV_BYTES), data: bytes.slice(IV_BYTES).buffer };
+};
+
 /* The key travels from the server as base64 (Phase 3). */
 export const keyToB64 = (raw: Uint8Array): string => {
   let s = '';
