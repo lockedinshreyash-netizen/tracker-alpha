@@ -53,6 +53,10 @@ interface Props {
   onUpdateTask: (id: string, patch: Partial<Omit<Task, 'id'>>) => void;
   onDeleteTask: (id: string) => void;
   onMoveTask: (id: string, column: TaskColumn, index: number) => void;
+  /** The list is up in the pop-out window (today/usePopout.ts). */
+  popped: boolean;
+  /** Absent where the browser has no such window: no button is drawn. */
+  onPopout?: (view: 'tasks') => void;
 }
 
 /**
@@ -66,7 +70,7 @@ interface Props {
  */
 const TaskBoard: React.FC<Props> = ({
   tasks, todayBlocks, theme, activeSubjects,
-  onAddTask, onUpdateTask, onDeleteTask, onMoveTask,
+  onAddTask, onUpdateTask, onDeleteTask, onMoveTask, popped, onPopout,
 }) => {
   const dark = theme === 'dark';
   const [editing, setEditing] = useState<Task | null>(null);
@@ -166,15 +170,27 @@ const TaskBoard: React.FC<Props> = ({
     /* `glass-flat`: the Glass theme never blurs this card (index.css). A
        backdrop blur would be a containing block too. */
     <div className={`glass-flat rounded-xl border p-4 md:p-6 space-y-4 ${dark ? 'bg-[#111114] border-white/[0.06]' : 'bg-white border-zinc-100 shadow-sm'}`}>
-      <div className="flex justify-between items-baseline gap-3">
+      <div className="flex items-center gap-3">
         <p className={`text-[10px] font-bold uppercase tracking-[0.06em] font-ui ${dark ? 'text-zinc-500' : 'text-zinc-400'}`}>Focus tasks</p>
-        <span className={`text-[11px] font-ui tabular-nums ${dark ? 'text-zinc-600' : 'text-zinc-400'}`}>
+        <span className={`ml-auto text-[11px] font-ui tabular-nums ${dark ? 'text-zinc-600' : 'text-zinc-400'}`}>
           {(() => {
             const open = tasks.filter(t => !t.completed).length;
             const done = tasks.length - open;
             return tasks.length ? `${open} open · ${done} done` : 'Add what today has to include';
           })()}
         </span>
+        {onPopout && (
+          <button
+            type="button"
+            onClick={() => onPopout('tasks')}
+            aria-pressed={popped}
+            title={popped ? 'Close the small window' : 'Keep a tick-box list on top of other apps'}
+            className={`h-8 px-2.5 -my-2 -mr-2 inline-flex items-center gap-1.5 rounded-lg text-[11px] font-ui font-semibold transition-colors ${dark ? 'text-zinc-500 hover:bg-white/[0.05]' : 'text-zinc-500 hover:bg-zinc-100'}`}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 10V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h4" /><rect x="13" y="14" width="8" height="6" rx="1.5" fill={popped ? 'currentColor' : 'none'} /></svg>
+            {popped ? 'Close pop-out' : 'Pop out'}
+          </button>
+        )}
       </div>
 
       {/* All three columns are on screen at every width, phones included.

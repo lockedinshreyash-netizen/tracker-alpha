@@ -176,6 +176,7 @@ const TodayTab: React.FC<Props> = ({
   const shownMode = effectiveMode(state);
   const isPomodoro = shownMode === 'pomodoro';
   const isSprint = shownMode === 'sprint';
+  const timerPopped = !!popout.win && popout.view === 'timer';
   const boardRef = useRef<HTMLDivElement>(null);
   const backToTasks = () => {
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -363,13 +364,13 @@ const TodayTab: React.FC<Props> = ({
       {popout.supported && (!isSprint || sprintBusy) && (
         <button
           type="button"
-          onClick={popout.toggle}
-          aria-pressed={!!popout.win}
-          title={popout.win ? 'Close the small window' : 'Keep the timer on top of other apps'}
+          onClick={() => popout.toggle('timer')}
+          aria-pressed={timerPopped}
+          title={timerPopped ? 'Close the small window' : 'Keep the timer on top of other apps'}
           className={`absolute top-3 left-3 z-20 h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg text-[11px] font-ui font-semibold transition-colors ${t.muted} ${t.hover}`}
         >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 10V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h4" /><rect x="13" y="14" width="8" height="6" rx="1.5" fill={popout.win ? 'currentColor' : 'none'} /></svg>
-          {popout.win ? 'Close pop-out' : 'Pop out'}
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 10V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h4" /><rect x="13" y="14" width="8" height="6" rx="1.5" fill={timerPopped ? 'currentColor' : 'none'} /></svg>
+          {timerPopped ? 'Close pop-out' : 'Pop out'}
         </button>
       )}
       {isPomodoro ? (
@@ -485,6 +486,8 @@ const TodayTab: React.FC<Props> = ({
         onUpdateTask={onUpdateTask}
         onDeleteTask={onDeleteTask}
         onMoveTask={onMoveTask}
+        popped={!!popout.win && popout.view === 'tasks'}
+        onPopout={popout.supported ? popout.toggle : undefined}
       />
       </div>
 

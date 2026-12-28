@@ -3174,6 +3174,10 @@ const App: React.FC = () => {
       {popout.win && (
         <PopoutTimer
           win={popout.win}
+          view={popout.view}
+          onView={popout.toggle}
+          onAddTask={addTask}
+          onMoveTask={moveTask}
           state={state}
           dark={theme === 'dark'}
           activeSubjects={activeSubjects}

@@ -1,6 +1,7 @@
 import { CSSProperties, ReactNode, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { AppState, Subject } from '../types';
+import { AppState, Subject, TaskColumn } from '../types';
+import PopoutTasks from '../board/PopoutTasks';
 import { SUBJECT_COLORS } from '../schedule/colors';
 import { useSecondTick } from '../ui/useSecondTick';
 import * as pom from './pomodoro';
@@ -12,14 +13,20 @@ import { PomodoroApi } from './usePomodoro';
 import { SprintApi } from './useSprint';
 import { StopwatchApi } from './useStopwatch';
 import { Ask } from './useStillThere';
+import { PopoutView } from './usePopout';
 import { wakeEngines } from './wake';
 
-/* The pop-out timer: one more view over the three engines in App, drawn into
+/* The pop-out: the timer, or the board as a tick-box list (board/PopoutTasks)
+   with the clock in its footer. The timer half is one more view over the three engines in App, drawn into
    the window usePopout opened. It holds no time of its own and closing it
    changes nothing. Styles in popoutCss.ts. Explicit prop types, not React.FC. */
 
 interface Props {
   win: Window;
+  view: PopoutView;
+  onView: (view: PopoutView) => void;
+  onAddTask: (text: string, subject: Subject, column?: TaskColumn) => void;
+  onMoveTask: (id: string, column: TaskColumn, index: number) => void;
   state: AppState;
   dark: boolean;
   activeSubjects: Subject[];
@@ -184,19 +191,43 @@ export default function PopoutTimer(props: Props) {
     };
   })();
 
+  /* "Still studying?" takes the window over whatever it was showing. */
+  const list = props.view === 'tasks' && !ask;
+
   /* Space pauses and resumes, as on the cards. A focused button keeps its own. */
   const spaceRef = useRef(face.space);
-  spaceRef.current = face.space;
+  spaceRef.current = list ? undefined : face.space;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== ' ' || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (win.document.activeElement?.tagName === 'BUTTON') return;
+      if (!spaceRef.current || win.document.activeElement?.tagName === 'BUTTON') return;
       e.preventDefault();
-      spaceRef.current?.();
+      spaceRef.current();
     };
     win.addEventListener('keydown', onKey);
     return () => win.removeEventListener('keydown', onKey);
   }, [win]);
+
+  if (list) {
+    const inSession = isArmed(timer) || !pom.isIdle(p) || !!s;
+    return createPortal(
+      <div className={`po list${dark ? '' : ' light'}`} style={{ '--glow': 'transparent' } as CSSProperties}>
+        <PopoutTasks
+          tasks={state.tasks}
+          onAdd={props.onAddTask}
+          onMove={props.onMoveTask}
+          footer={
+            <button className="pl-f" onClick={() => props.onView('timer')} aria-label={inSession ? `Show timer. ${face.label}` : 'Show timer'}>
+              {inSession
+                ? <><i className="po-dot" style={{ background: face.color }} /><span>{face.label}</span><b className={face.red ? 'red' : undefined}>{face.time}</b></>
+                : <span>Show timer</span>}
+            </button>
+          }
+        />
+      </div>,
+      win.document.body,
+    );
+  }
 
   const cls = ['po', dark ? '' : 'light', face.must ? 'must' : '', face.tasks ? 'tasks' : ''].filter(Boolean).join(' ');
   return createPortal(
@@ -206,6 +237,11 @@ export default function PopoutTimer(props: Props) {
       aria-label={face.label}
       style={{ '--glow': `${face.color}${dark ? '3d' : '29'}`, '--n': face.time?.length ?? 8 } as CSSProperties}
     >
+      {!ask && (
+        <button className="po-x" onClick={() => props.onView('tasks')} aria-label="Show tasks" title="Show tasks">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6l1.5 1.5L7.5 4.5M3 17l1.5 1.5 3-3M12 6h9M12 17h9" /></svg>
+        </button>
+      )}
       <div className="po-k">
         <i className="po-dot" style={{ background: face.color }} />
         <span>{face.label}</span>
