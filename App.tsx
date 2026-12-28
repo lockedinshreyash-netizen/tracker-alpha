@@ -86,6 +86,9 @@ import { usePomodoro, PomodoroCommit } from './today/usePomodoro';
 import { isArmed as stopwatchArmed } from './today/stopwatch';
 import { mergeSprints, normalizeSprint, normalizeSprints } from './today/sprint';
 import { SprintCommit, useSprint } from './today/useSprint';
+import { useStopwatch } from './today/useStopwatch';
+import { usePopout } from './today/usePopout';
+import PopoutTimer from './today/PopoutTimer';
 import { useAdmin } from './admin/useAdmin';
 import { useFeature } from './cbt/useFeature';
 import { usePyq } from './cbt/usePyq';
@@ -1516,6 +1519,10 @@ const App: React.FC = () => {
     ready: syncSettled,
   });
 
+  const stopwatch = useStopwatch({ read: () => stateRef.current.timer!, update: updateTimer, log: logStudy });
+  /* The small always-on-top timer window (desktop Chrome, Edge, Firefox). */
+  const popout = usePopout();
+
   const readSprint = useCallback(() => ({ sprint: stateRef.current.sprint ?? null, tasks: stateRef.current.tasks }), []);
   const sprintApi = useSprint({
     sprint: state.sprint ?? null,
@@ -2688,9 +2695,9 @@ const App: React.FC = () => {
           {activeTab === 'Today' && (
             <TodayTab
               state={state}
-              onLog={logStudy}
               onDeleteLog={deleteLog}
-              onTimerUpdate={updateTimer}
+              stopwatch={stopwatch}
+              popout={popout}
               onAddTask={addTask}
               onToggleTask={toggleTask}
               onDeleteTask={deleteTask}
@@ -3162,6 +3169,22 @@ const App: React.FC = () => {
             onClose={() => { setCampusOpen(null); setCampusPreview(null); }}
           />
         </React.Suspense>
+      )}
+
+      {popout.win && (
+        <PopoutTimer
+          win={popout.win}
+          state={state}
+          dark={theme === 'dark'}
+          activeSubjects={activeSubjects}
+          stopwatch={stopwatch}
+          pomodoro={pomodoro}
+          sprint={sprintApi}
+          ask={stillThere.ask}
+          onContinue={stillThere.cont}
+          onDone={stillThere.done}
+          onOpenAlpha={() => { window.focus(); handleTabChangeAndExitProfile('Today'); }}
+        />
       )}
 
       {/* The daily streak moment: once a day, after the first session logged on

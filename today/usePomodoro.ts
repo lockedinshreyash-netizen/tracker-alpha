@@ -3,6 +3,7 @@ import { DailyLog, PomodoroRuntime, PomodoroSettings, Subject } from '../types';
 import { generateId, getISTDateString } from '../utils';
 import * as sfx from '../audio';
 import { deliver } from '../notify/deliver';
+import { onEngineWake } from './wake';
 import { holdTitle, idleTitle } from '../ui/tabTitle';
 import {
   MIN_LOGGABLE_MS,
@@ -309,12 +310,15 @@ export const usePomodoro = ({ runtime, settings, read, commit, active, ready }: 
     window.addEventListener('focus', onWake);
     window.addEventListener('pageshow', onWake);
 
+    const offWake = onEngineWake(fire);
+
     // Covers the mount case: a phase already past its bell when the app opens.
     fire();
 
     return () => {
       window.clearTimeout(timeout);
       window.clearTimeout(check);
+      offWake();
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', onWake);
       window.removeEventListener('focus', onWake);

@@ -3,6 +3,7 @@ import { SprintRecord, SprintRuntime, Task, TaskColumn } from '../types';
 import { generateId } from '../utils';
 import * as sfx from '../audio';
 import { deliver } from '../notify/deliver';
+import { onEngineWake } from './wake';
 import { holdTitle } from '../ui/tabTitle';
 import { formatCountdown } from './pomodoro';
 import {
@@ -242,10 +243,12 @@ export const useSprint = ({ sprint, read, commit, ready, onScreen }: Options): S
     document.addEventListener('visibilitychange', onWake);
     window.addEventListener('focus', onWake);
     window.addEventListener('pageshow', onWake);
+    const offWake = onEngineWake(fire);
     fire(); // a deadline already past when the app opens
     return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
+      offWake();
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', onWake);
       window.removeEventListener('focus', onWake);

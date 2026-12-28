@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { AppState, ExamPreference, LogSource, PomodoroSettings, ScheduleBlock, Subject, Task, TaskColumn, TimerMode, TimerState } from '../types';
+import { AppState, ExamPreference, PomodoroSettings, ScheduleBlock, Subject, Task, TaskColumn, TimerMode, TimerState } from '../types';
 import { getISTDateString, getSubjectDistribution } from '../utils';
 import ExamCountdown from './ExamCountdown';
 import { normalizeTarget, streamOf } from '../content/exams';
 import { isIdle as pomodoroIsIdle, effectiveMode } from './pomodoro';
-import { CLEARED, elapsedMs, isArmed, isPaused, pauseRun, resumeRun, sessionSpan } from './stopwatch';
+import { elapsedMs, isArmed, isPaused } from './stopwatch';
+import { StopwatchApi } from './useStopwatch';
+import { Popout } from './usePopout';
 import { useSecondTick } from '../ui/useSecondTick';
-import * as sfx from '../audio';
 import { PomodoroApi } from './usePomodoro';
 import TaskBoard from '../board/TaskBoard';
 import PomodoroTimer from './PomodoroTimer';
@@ -42,9 +43,10 @@ function StopwatchClock({ timer, className }: { timer: TimerState; className: st
 
 interface Props {
   state: AppState;
-  onLog: (subject: Subject, hours: number, quality: number, distractions: number, source?: LogSource, chapter?: string, blockId?: string, startedAt?: number, endedAt?: number) => void;
   onDeleteLog: (id: string) => void;
-  onTimerUpdate: (timerUpdate: Partial<TimerState>) => void;
+  /** The stopwatch's controls, held in App so the pop-out timer shares them. */
+  stopwatch: StopwatchApi;
+  popout: Popout;
   onAddTask: (text: string, subject: Subject, column?: TaskColumn) => void;
   onToggleTask: (id: string) => void;
   onDeleteTask: (id: string) => void;
@@ -80,9 +82,9 @@ interface Props {
 
 const TodayTab: React.FC<Props> = ({
   state,
-  onLog,
   onDeleteLog,
-  onTimerUpdate,
+  stopwatch,
+  popout,
   onAddTask,
   onToggleTask,
   onDeleteTask,
@@ -121,10 +123,6 @@ const TodayTab: React.FC<Props> = ({
      replaces the running sprint in the same place. */
   const sprintFocus = sprintBusy || !!sprintApi.result;
   const [manualSubject, setManualSubject] = useState<Subject>('Physics');
-  const [quality, setQuality] = useState(4);
-
-  const timerRef = useRef(timer);
-  useEffect(() => { timerRef.current = timer; }, [timer]);
 
   /* Starting a session swaps in a much taller timer panel and removes the
      goal card above it, so whatever the user was scrolled to is no longer
@@ -135,55 +133,6 @@ const TodayTab: React.FC<Props> = ({
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
   }, [timer.isRunning]);
-
-  const handleStartTimer = () => {
-    /* Started by hand, so it belongs to no planned block — clear any stamp a
-       previous engaged session left behind. */
-    onTimerUpdate({ isRunning: true, startTime: Date.now(), subject: manualSubject, chapter: undefined, blockId: undefined });
-  };
-
-  const handleStopTimer = () => {
-    const currentTimer = timerRef.current;
-    if (!isArmed(currentTimer)) return;
-    /* Measured by the stopwatch, so it counts towards the leaderboard. The
-       chapter and block ride along when the session was started from a plan —
-       that stamp is the only thing that lets adherence say a block was
-       honoured rather than infer it from subject and hours.
-
-       `sessionSpan` places it on the clock: ending where the clock last ran
-       (the pause, for a paused session) and spanning exactly the time served,
-       so a pause in the middle is never counted as study. */
-    const { hours, startedAt, endedAt } = sessionSpan(currentTimer);
-    onLog(
-      currentTimer.subject, hours, quality, 0, 'timer',
-      currentTimer.chapter, currentTimer.blockId,
-      startedAt, endedAt,
-    );
-    onTimerUpdate(CLEARED);
-  };
-
-  /* Nothing is logged on a pause — the session is still open, and End logs it
-     once with everything served. */
-  const handlePauseTimer = () => {
-    const currentTimer = timerRef.current;
-    if (!currentTimer.isRunning) return;
-    sfx.select();
-    onTimerUpdate(pauseRun(currentTimer));
-  };
-
-  const handleResumeTimer = () => {
-    const currentTimer = timerRef.current;
-    if (!isPaused(currentTimer)) return;
-    const { bank, update } = resumeRun(currentTimer);
-    if (bank) {
-      onLog(
-        currentTimer.subject, bank.hours, quality, 0, 'timer',
-        currentTimer.chapter, currentTimer.blockId,
-        bank.startedAt, bank.endedAt,
-      );
-    }
-    onTimerUpdate(update);
-  };
 
   const [historyOpen, setHistoryOpen] = useState(false);
 
@@ -408,6 +357,21 @@ const TodayTab: React.FC<Props> = ({
         </div>
       )}
 
+      <div className="relative">
+      {/* Only where the browser has such a window, and for a sprint only once
+          one is running: its set-up is a form, not a clock. */}
+      {popout.supported && (!isSprint || sprintBusy) && (
+        <button
+          type="button"
+          onClick={popout.toggle}
+          aria-pressed={!!popout.win}
+          title={popout.win ? 'Close the small window' : 'Keep the timer on top of other apps'}
+          className={`absolute top-3 left-3 z-20 h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg text-[11px] font-ui font-semibold transition-colors ${t.muted} ${t.hover}`}
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 10V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h4" /><rect x="13" y="14" width="8" height="6" rx="1.5" fill={popout.win ? 'currentColor' : 'none'} /></svg>
+          {popout.win ? 'Close pop-out' : 'Pop out'}
+        </button>
+      )}
       {isPomodoro ? (
         <PomodoroTimer
           runtime={pomodoro}
@@ -463,7 +427,7 @@ const TodayTab: React.FC<Props> = ({
                   ))}
                 </div>
                 <button
-                  onClick={handleStartTimer}
+                  onClick={() => stopwatch.start(manualSubject)}
                   className={`${btn} w-full max-w-md mx-auto mt-10 py-5 md:py-6 !text-[12px] !tracking-[0.3em] !rounded-xl ${t.primary}`}
                 >
                   Start session
@@ -478,9 +442,9 @@ const TodayTab: React.FC<Props> = ({
                       <button
                         key={v}
                         role="radio"
-                        aria-checked={quality === v}
-                        onClick={() => setQuality(v)}
-                        className={`w-9 h-9 rounded-lg flex items-center justify-center text-[12px] font-ui font-bold transition-all active:scale-90 ${quality >= v ? 'bg-[#E10600] text-white' : dark ? 'bg-white/[0.05] text-zinc-500' : 'bg-zinc-100 text-zinc-500'}`}
+                        aria-checked={stopwatch.quality === v}
+                        onClick={() => stopwatch.setQuality(v)}
+                        className={`w-9 h-9 rounded-lg flex items-center justify-center text-[12px] font-ui font-bold transition-all active:scale-90 ${stopwatch.quality >= v ? 'bg-[#E10600] text-white' : dark ? 'bg-white/[0.05] text-zinc-500' : 'bg-zinc-100 text-zinc-500'}`}
                       >
                         {v}
                       </button>
@@ -492,13 +456,13 @@ const TodayTab: React.FC<Props> = ({
                     getting back to work is the thing the card is asking for. */}
                 <div className="flex w-full max-w-md gap-3">
                   <button
-                    onClick={timer.isRunning ? handlePauseTimer : handleResumeTimer}
+                    onClick={timer.isRunning ? stopwatch.pause : stopwatch.resume}
                     className={`${btn} flex-1 py-5 !text-[12px] !tracking-[0.3em] !rounded-xl ${timer.isRunning ? t.ghost : t.primary}`}
                   >
                     {timer.isRunning ? 'Pause' : 'Resume'}
                   </button>
                   <button
-                    onClick={handleStopTimer}
+                    onClick={stopwatch.end}
                     className={`${btn} flex-1 py-5 !text-[12px] !tracking-[0.3em] !rounded-xl ${timer.isRunning ? t.primary : t.ghost}`}
                   >
                     End session
@@ -509,6 +473,7 @@ const TodayTab: React.FC<Props> = ({
           </div>
         </section>
       )}
+      </div>
 
       <div ref={boardRef} className="scroll-mt-6">
       <TaskBoard

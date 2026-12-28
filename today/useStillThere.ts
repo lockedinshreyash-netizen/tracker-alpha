@@ -9,6 +9,7 @@ import {
   ANSWER_MS, checkStatus, pauseStopwatchForCheck, pomodoroCheckAt, stopwatchCheckAt, stopwatchKeeps,
 } from './presence';
 import { useSittingMs } from './sitting';
+import { onEngineWake } from './wake';
 
 /* The "Still studying?" engine. Mounted at App root beside usePomodoro, for
    the same reason: it has to act while the student is on another tab, or
@@ -86,8 +87,10 @@ export const useStillThere = (o: Options) => {
     const onWake = () => { if (!document.hidden) tick(); };
     document.addEventListener('visibilitychange', onWake);
     window.addEventListener('focus', onWake);
+    const offWake = onEngineWake(tick);
     tick();
     return () => {
+      offWake();
       ids.forEach(window.clearTimeout);
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', onWake);
