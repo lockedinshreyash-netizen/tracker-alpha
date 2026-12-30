@@ -82,6 +82,10 @@ export const nextReward = (
 ): RewardProgress | undefined =>
   rewardProgress(rewards, streak, verifiedStreak).find(p => !p.unlocked);
 
+/** "12 days", or "12 timed days" when only timed days move this reward closer. */
+export const daysToGo = ({ def, daysLeft }: RewardProgress): string =>
+  `${daysLeft} ${def.requiresVerified ? 'timed ' : ''}${daysLeft === 1 ? 'day' : 'days'}`;
+
 /** Unlocks the user has not been shown yet, oldest tier first. */
 export const pendingCelebrations = (rewards: RewardsState): RewardDef[] =>
   REWARDS_IN_ORDER.filter(

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { RewardsState } from '../types';
 import { RewardDef } from './catalog';
-import { rewardProgress } from './engine';
+import { daysToGo, rewardProgress } from './engine';
 import { WALLPAPERS, wallpaperById } from './wallpapers';
 import WallpaperLayer from './WallpaperLayer';
 import { BOOK } from '../content/book';
@@ -54,7 +54,7 @@ const RewardsVault: React.FC<Props> = ({
         </h3>
         {next && (
           <span className="text-[10px] font-bold uppercase tracking-[0.06em] text-zinc-600 tabular-nums font-ui">
-            {next.daysLeft} days to {next.def.title}
+            {daysToGo(next)} to {next.def.title}
           </span>
         )}
       </div>
@@ -126,6 +126,26 @@ const RewardsVault: React.FC<Props> = ({
               )}
             </button>
 
+            {!p.unlocked && def.rules && (
+              <div className={`px-6 pb-6 pt-4 border-t ${dark ? 'border-white/[0.06]' : 'border-zinc-100'}`}>
+                <p className={`text-[13px] font-bold font-ui mb-2.5 ${heading}`}>What you need to do</p>
+                <ol className={`text-[13px] leading-relaxed font-ui space-y-1.5 ${dark ? 'text-zinc-300' : 'text-zinc-700'}`}>
+                  {def.rules.map((rule, i) => (
+                    <li key={rule} className="flex gap-2.5">
+                      <span className="shrink-0 tabular-nums text-zinc-500">{i + 1}.</span>
+                      <span>{rule}</span>
+                    </li>
+                  ))}
+                </ol>
+                {def.requiresVerified && (
+                  <p className="text-[12px] leading-relaxed font-ui mt-3 text-zinc-500">
+                    Your timed streak: {verifiedStreak} {verifiedStreak === 1 ? 'day' : 'days'}.
+                    {verifiedStreak !== streak && ` Your main streak (${streak}) is not used for this one.`}
+                  </p>
+                )}
+              </div>
+            )}
+
             {open && def.kind === 'wallpaper' && (
               <div className={`px-6 pb-6 pt-2 border-t ${dark ? 'border-white/[0.06]' : 'border-zinc-100'}`}>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4">
@@ -196,7 +216,7 @@ const RewardsVault: React.FC<Props> = ({
                     </p>
                     <a
                       href={`mailto:${CLAIM_EMAIL}?subject=${encodeURIComponent('Year One claim — 365 day streak')}&body=${encodeURIComponent(
-                        'I hit a 365 day streak on Tracker Alpha.\n\n(Do not send your address yet — we will reply first.)\n',
+                        'I hit a 365 day timed streak on Tracker Alpha.\n\n(Do not send your address yet — we will reply first.)\n',
                       )}`}
                       onClick={onClaimHamper}
                       className="inline-block px-5 py-2.5 text-[10px] font-bold uppercase tracking-[0.1em] rounded-md bg-[#E10600] text-white hover:bg-[#c40500] transition-colors active:scale-97 font-ui"
@@ -210,14 +230,6 @@ const RewardsVault: React.FC<Props> = ({
           </div>
         );
       })}
-
-      {/* The honest footnote, only where it can still bite. */}
-      {progress.some(p => !p.unlocked && p.def.requiresVerified) && verifiedStreak < streak && (
-        <p className="text-[10px] leading-relaxed text-zinc-600 font-ui px-1">
-          Streak: {streak} days. Unbroken run the app timed itself: {verifiedStreak}.
-          Manual entries keep your streak alive — the book and the hamper count the timed run only.
-        </p>
-      )}
     </div>
   );
 };

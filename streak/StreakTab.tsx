@@ -5,7 +5,7 @@ import QuestionsBarChart from '../review/QuestionsBarChart';
 import QuestionsHeatmap from '../review/QuestionsHeatmap';
 import MonthlyHeatmap from './MonthlyHeatmap';
 import RewardsVault from '../rewards/RewardsVault';
-import { nextReward } from '../rewards/engine';
+import { daysToGo, nextReward } from '../rewards/engine';
 import ShareButton from '../share/ShareButton';
 import { Card, Eyebrow, PageHeader, tokens } from '../ui/kit';
 import { FirewoodCard } from './FirewoodCard';
@@ -13,7 +13,7 @@ import type { StreakLedger } from './firewood';
 
 interface Props {
   streak: number;
-  /** Streak counting only app-timed days — what the paid rewards run on. */
+  /** Streak counting only app-timed days — what the day-365 hamper runs on. */
   verifiedStreak: number;
   /** The firewood bank and whether it is holding the streak right now. */
   ledger: StreakLedger;
@@ -89,7 +89,7 @@ const StreakTab: React.FC<Props> = ({
               <div className={`rounded-xl border p-4 ${t.inset}`}>
                 <div className="flex items-baseline justify-between gap-3">
                   <span className={`text-[12px] font-ui font-bold truncate ${t.heading}`}>Next: {next.def.title}</span>
-                  <span className="text-[11px] font-ui font-bold text-[#E10600] tabular-nums shrink-0">{next.daysLeft} to go</span>
+                  <span className="text-[11px] font-ui font-bold text-[#E10600] tabular-nums shrink-0">{daysToGo(next)} to go</span>
                 </div>
                 <div className={`h-1.5 rounded-full overflow-hidden mt-3 ${dark ? 'bg-white/[0.06]' : 'bg-zinc-200/70'}`}>
                   <div className="h-full rounded-full bg-[#E10600] transition-all duration-700" style={{ width: `${next.percent}%` }} />
@@ -99,7 +99,7 @@ const StreakTab: React.FC<Props> = ({
             <div className={`rounded-xl border p-4 flex items-center justify-between ${t.inset}`}>
               <div>
                 <p className={`text-[12px] font-ui font-bold ${t.heading}`}>Timed streak</p>
-                <p className={`text-[11px] font-ui ${t.muted}`}>Days the app clocked you. No firewood.</p>
+                <p className={`text-[11px] font-ui ${t.muted}`}>Days in a row you used the timer. Day 365 needs this one.</p>
               </div>
               <span className={`num-stat text-[24px] ${t.heading}`}>{verifiedStreak}</span>
             </div>

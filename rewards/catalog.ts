@@ -22,11 +22,13 @@ export interface RewardDef {
   /**
    * Whether the streak has to be made of days the app measured itself.
    *
-   * False for the wallpaper: it costs nothing, and a student who logs by hand
-   * still showed up. True for anything with a real cost behind it — the book
-   * and the hamper are not worth handing to a for-loop.
+   * False for the wallpapers and the book: they cost nothing to hand over, so
+   * the number on the Streak tab is the number that counts, firewood and typed
+   * hours included. True only for the hamper, which is bought and posted.
    */
   requiresVerified: boolean;
+  /** What it takes, one plain line each. Listed on the card while locked. */
+  rules?: string[];
 }
 
 export const REWARDS: RewardDef[] = [
@@ -46,7 +48,7 @@ export const REWARDS: RewardDef[] = [
     title: 'The Book',
     tagline: 'A hundred days in. Read it here, free, forever.',
     lockedHint: 'A book. The whole thing, inside the app.',
-    requiresVerified: true,
+    requiresVerified: false,
   },
   {
     id: 'hamper-365',
@@ -56,6 +58,12 @@ export const REWARDS: RewardDef[] = [
     tagline: 'Three hundred and sixty five. Almost nobody gets here.',
     lockedHint: 'Something physical. Sent to you. That is all you get for now.',
     requiresVerified: true,
+    rules: [
+      'Study with the Alpha timer every day, 365 days in a row.',
+      'One session a day is enough. Stopwatch, Pomodoro and Sprint all count.',
+      'Hours you type in by hand do not count.',
+      'Firewood does not work here. Miss one day and you start again from 0.',
+    ],
   },
 ];
 

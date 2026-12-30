@@ -70,8 +70,8 @@ const ledgerCache = new WeakMap<DailyLog[], Map<string, StreakLedger>>();
 /**
  * The live streak, the longest it has stood, and the firewood bank.
  * `verified` replays only days the app timed itself (see
- * `calculateVerifiedStreak`) and gets NO firewood: the book and the hamper
- * cost real money and need an unbroken run, so a missed day always ends it.
+ * `calculateVerifiedStreak`) and gets NO firewood: the day-365 hamper
+ * costs real money and needs an unbroken run, so a missed day always ends it.
  */
 export const streakLedger = (logs: DailyLog[], opts: { verified?: boolean; today?: string } = {}): StreakLedger => {
   const today = opts.today ?? getISTDateString();

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { DailyLog } from '../types';
-import type { RewardProgress } from '../rewards/engine';
+import { daysToGo, type RewardProgress } from '../rewards/engine';
 import { addDays, getISTDateString, weekdayOf } from '../utils';
 import * as sfx from '../audio';
 import { STREAK_MILESTONES, streakCue } from '../sound/cues';
@@ -218,8 +218,8 @@ const StreakMoment: React.FC<Props> = ({ streak, ledger, logs, next, theme, onCl
           <p className={`text-[13px] leading-relaxed font-ui mt-6 ${muted}`}>
             {next
               ? next.daysLeft === 1
-                ? `One more day to ${next.def.title}.`
-                : `${next.daysLeft} days to ${next.def.title}.`
+                ? `One more ${next.def.requiresVerified ? 'timed ' : ''}day to ${next.def.title}.`
+                : `${daysToGo(next)} to ${next.def.title}.`
               : 'Every reward is yours. Keep the run alive anyway.'}
           </p>
           <p className={`flex items-center justify-center gap-1.5 text-[12px] font-ui mt-2 ${faint}`}>

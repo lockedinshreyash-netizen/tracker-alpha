@@ -148,7 +148,7 @@ export const FEATURES: Feature[] = [
   { id: 'mocks', title: 'Mock test tracker', body: 'Log every JEE Main, JEE Advanced or NEET mock. See your score trend and the chapters costing you marks.' },
   { id: 'errors', title: 'Error notebook', body: 'Save every question you got wrong and test yourself on it again.' },
   { id: 'flashcards', title: 'Spaced-repetition flashcards', body: 'Make or import decks. Each card comes back just before you would forget it.' },
-  { id: 'streaks', title: 'Study streaks and real rewards', body: 'Rewards unlock at 30, 100 and 365 days. The last one is a real hamper, shipped to you.' },
+  { id: 'streaks', title: 'Study streaks and real rewards', body: 'Rewards unlock at 30, 100 and 365 days. The last one is a real hamper, shipped to you, for 365 timed days in a row.' },
   { id: 'groups', title: 'Study groups and a live leaderboard', body: 'Race friends on a live leaderboard of study hours. You choose what each group sees.' },
   { id: 'stats', title: 'Honest study stats', body: 'Hours by subject, your weekly trend and one Lock-In score.' },
   { id: 'devices', title: 'On every device', body: 'Any browser on Android, iPhone or laptop, or add it to your home screen. Saves on your device first.' },

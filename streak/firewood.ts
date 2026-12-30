@@ -34,8 +34,8 @@ export const FIREWOOD_SINCE = '2026-10-15';
 
 /**
  * Pass as `since` for a streak firewood must never touch: the timed streak,
- * which the costly rewards (the book, the hamper) run on. Those need an
- * unbroken run of timed days, so a missed day always ends it.
+ * which the day-365 hamper runs on. That one is bought and posted, so it needs
+ * an unbroken run of timed days, and a missed day always ends it.
  */
 export const NO_FIREWOOD = '9999-12-31';
 
