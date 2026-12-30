@@ -43,3 +43,9 @@ Your wording was left exactly as written. These look like typos. Say which to fi
 - **Level 2.** opens before Chapter 3 as a part page, with its short intro.
 - **The cover's tagline** ("Not your average "self-development" book.") and subtitle are in `BOOK`, ready for the reader's cover.
 - The **index page** isn't carried over; the app builds its own contents from the chapters.
+
+## Changed on purpose after the PDF
+
+The app's text differs from the PDF here, at the author's request (31 Dec 2026). Don't "repair" these back.
+
+- **Bonus chapter**: `bonus.01`, `bonus.03`, `bonus.14`, `bonus.15` (first line), `bonus.18` and `bonus.24` (last line) reworded; `bonus.12a` (the girl's side) is new.

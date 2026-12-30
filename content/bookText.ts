@@ -1498,7 +1498,7 @@ export const CHAPTERS: BookChapter[] = [
       {
         "id": "bonus.01",
         "kind": "p",
-        "text": "This chapter shouldn’t exist, just like these men shouldn’t. But here we are staring at a plague that’s about to RUIN an entire generation of men and leave countless women SCARRED for life."
+        "text": "This chapter shouldn’t have to exist. But here we are, watching a habit that can RUIN a generation of boys and leave countless women SCARRED for life."
       },
       {
         "id": "bonus.02",
@@ -1508,7 +1508,7 @@ export const CHAPTERS: BookChapter[] = [
       {
         "id": "bonus.03",
         "kind": "p",
-        "text": "I’m talking about the rise of a new, desperate, low testosterone breed of Indian “men.” Guys so starved of female attention that they throw away their self-respect, dignity, and basic common sense just for the CHANCE to interact with a girl."
+        "text": "I’m talking about guys so desperate for female attention that they throw away their self-respect, dignity, and basic common sense just for the CHANCE to interact with a girl. Nobody made them do it. They choose it, one message at a time."
       },
       {
         "id": "bonus.04",
@@ -1556,6 +1556,11 @@ export const CHAPTERS: BookChapter[] = [
         "text": "And that’s all it takes for him to start SIMPING."
       },
       {
+        "id": "bonus.12a",
+        "kind": "p",
+        "text": "Now switch places. You’re the girl. You have the same exam, the same syllabus, the same fear. You type one doubt about rotational motion. You get four strangers asking for your Instagram and zero answers. So next time, you don’t ask. She came to study, and he made her pay for it."
+      },
+      {
         "id": "bonus.13",
         "kind": "p",
         "text": "Ask yourself, is this what we’ve come to as a nation? Is THIS our next generation of “leaders” and “visionaries”?"
@@ -1563,12 +1568,12 @@ export const CHAPTERS: BookChapter[] = [
       {
         "id": "bonus.14",
         "kind": "p",
-        "text": "Now, I am by no means saying that EVERY Indian guy is like this. But really think about it, the guys sending these messages are in the same age group as YOU and me. You can look at this and feel almost happy. That THIS is your competition in the modern day. You might remember the quote “It’s so easy to be great now when most men are weak”. That’s a good mindset to have."
+        "text": "Now, I am by no means saying that EVERY Indian guy is like this. But really think about it, the guys sending these messages are in the same age group as YOU and me. It’s tempting to look at this and feel happy that THIS is your competition. Don’t. Being better than the worst guy in the chat is not an achievement."
       },
       {
         "id": "bonus.15",
         "kind": "p",
-        "text": "BUT the problem is too big to overlook like this and just be happy that you’re better than those losers. This is a deeper issue than just desperation. I’ll explain. At first, this behavior seems like just cringe-worthy desperation—guys spamming “any girl pls message” in chats, begging for attention, shooting their shot in the dumbest ways possible. Embarrassing? Yes. Dangerous? Not yet. But what happens when this same guy gets ignored again and again? When no girl entertains his nonsense, when he gets laughed at, when he realizes that his attempts at validation are useless?"
+        "text": "And the problem is too big to laugh at and scroll past. This is a deeper issue than just desperation. I’ll explain. At first, this behavior seems like just cringe-worthy desperation—guys spamming “any girl pls message” in chats, begging for attention, shooting their shot in the dumbest ways possible. Embarrassing? Yes. Dangerous? Not yet. But what happens when this same guy gets ignored again and again? When no girl entertains his nonsense, when he gets laughed at, when he realizes that his attempts at validation are useless?"
       },
       {
         "id": "bonus.16",
@@ -1583,7 +1588,7 @@ export const CHAPTERS: BookChapter[] = [
       {
         "id": "bonus.18",
         "kind": "p",
-        "text": "Desperation turns into frustration. Frustration turns into hatred. And hatred, when fueled for years, creates monsters."
+        "text": "Desperation can turn into frustration. Frustration can turn into hatred. Most guys stop somewhere along the way. The ones who don’t, and who feed that hatred for years, become dangerous."
       },
       {
         "id": "bonus.19",
@@ -1613,7 +1618,7 @@ export const CHAPTERS: BookChapter[] = [
       {
         "id": "bonus.24",
         "kind": "p",
-        "text": "It starts small. A creepy DM. A desperate message in a live class. But left unchecked, it evolves into something horrific."
+        "text": "It starts small. A creepy DM. A desperate message in a live class. But left unchecked, it can become something horrific."
       },
       {
         "id": "bonus.25",
