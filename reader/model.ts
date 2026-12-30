@@ -519,6 +519,10 @@ export const normalizeReading = (raw: unknown, legacyChapterId?: string | null, 
     }
   }
   if (!position && legacyChapterId) position = { chapterId: legacyChapterId.slice(0, 40), u: '', f: 0, at: 0 };
+  /* The old index defaulted to 0, so everyone who never opened the book was
+     migrated to an undated "top of the introduction". That is not a place
+     anyone reached: they open at the very start, on the preface. */
+  if (position && position.at === 0 && position.u === '' && position.chapterId === 'intro') position = null;
 
   const furthest: Record<string, number> = {};
   if (isObj(r.furthest)) {

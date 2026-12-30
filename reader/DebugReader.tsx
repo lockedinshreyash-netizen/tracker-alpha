@@ -131,30 +131,30 @@ const Stage: React.FC = () => {
 interface Shot { label: string; look: string; params: Record<string, string> }
 
 const PHONE: Shot[] = [
-  { label: 'Reading', look: 'Literata at 18px, ~38 characters a line, chrome over the page, the red hairline of book progress.', params: { ch: '2' } },
-  { label: 'Reading, chrome away', look: 'Scrolling down hides both bars; tap the page to bring them back.', params: { ch: '2', hidden: '1' } },
-  { label: 'Chapter opener', look: 'Kicker, title, reading time; the drop cap on the first paragraph.', params: { ch: '1' } },
-  { label: 'Level 2 opens', look: 'A part gets its own page before Chapter 3.', params: { ch: '4' } },
-  { label: 'Selecting text', look: 'The toolbar sits BELOW the selection on a phone, so iOS’s own Copy menu above it never collides.', params: { ch: '2', panel: 'select' } },
-  { label: 'Tapping a highlight', look: 'Colour, the note itself, edit, copy, remove.', params: { ch: '2', panel: 'menu' } },
-  { label: 'Writing a note', look: 'Full screen on a phone. Closing in any way saves.', params: { ch: '2', panel: 'note' } },
-  { label: 'Reading settings', look: 'Page colour, typeface, size, spacing, justify.', params: { ch: '2', panel: 'settings' } },
-  { label: 'Contents', look: 'Progress, minutes left, action steps; rings per chapter.', params: { ch: '2', panel: 'contents' } },
-  { label: 'Notebook', look: 'Action steps to tick, then every highlight and note in book order.', params: { ch: '2', panel: 'notebook' } },
-  { label: 'Bookmarks', look: 'Snippet, chapter, date. The ribbon shows in the margin.', params: { ch: '2', panel: 'bookmarks' } },
-  { label: 'Search', look: '“don’t” finds “don’t”; hits grouped by chapter.', params: { ch: '2', panel: 'search', q: 'dopamine' } },
-  { label: 'End of a chapter', look: 'What comes next and how long it takes.', params: { ch: '2', panel: 'end' } },
+  { label: 'Reading', look: 'Literata at 18px, ~38 characters a line, chrome over the page, the red hairline of book progress.', params: { ch: '3' } },
+  { label: 'Reading, chrome away', look: 'Scrolling down hides both bars; tap the page to bring them back.', params: { ch: '3', hidden: '1' } },
+  { label: 'Chapter opener', look: 'Kicker, title, reading time; the drop cap on the first paragraph.', params: { ch: '2' } },
+  { label: 'Level 2 opens', look: 'A part gets its own page before Chapter 3.', params: { ch: '5' } },
+  { label: 'Selecting text', look: 'The toolbar sits BELOW the selection on a phone, so iOS’s own Copy menu above it never collides.', params: { ch: '3', panel: 'select' } },
+  { label: 'Tapping a highlight', look: 'Colour, the note itself, edit, copy, remove.', params: { ch: '3', panel: 'menu' } },
+  { label: 'Writing a note', look: 'Full screen on a phone. Closing in any way saves.', params: { ch: '3', panel: 'note' } },
+  { label: 'Reading settings', look: 'Page colour, typeface, size, spacing, justify.', params: { ch: '3', panel: 'settings' } },
+  { label: 'Contents', look: 'Progress, minutes left, action steps; rings per chapter.', params: { ch: '3', panel: 'contents' } },
+  { label: 'Notebook', look: 'Action steps to tick, then every highlight and note in book order.', params: { ch: '3', panel: 'notebook' } },
+  { label: 'Bookmarks', look: 'Snippet, chapter, date. The ribbon shows in the margin.', params: { ch: '3', panel: 'bookmarks' } },
+  { label: 'Search', look: '“don’t” finds “don’t”; hits grouped by chapter.', params: { ch: '3', panel: 'search', q: 'dopamine' } },
+  { label: 'End of a chapter', look: 'What comes next and how long it takes.', params: { ch: '3', panel: 'end' } },
   { label: 'End of the book', look: 'Stats from the student’s own reading.', params: { ch: String(CHAPTERS.length - 1), panel: 'end', fx: 'finished' } },
   { label: 'First open, empty notebook', look: 'The empty state teaches the gesture.', params: { ch: '0', panel: 'notebook', fx: 'fresh' } },
 ];
 
 const LAPTOP: Shot[] = [
-  { label: 'Reading', look: 'The measure holds at ~68 characters however wide the window.', params: { ch: '2' } },
-  { label: 'Selecting text', look: 'On a laptop the toolbar sits above the selection.', params: { ch: '2', panel: 'select' } },
-  { label: 'Notebook', look: 'A side panel; the page stays visible behind it.', params: { ch: '3', panel: 'notebook', fx: 'finished' } },
-  { label: 'Settings', look: 'A popover under the Aa button; line length appears here.', params: { ch: '2', panel: 'settings' } },
-  { label: 'Note editor', look: 'A centred sheet; ⌘↵ saves.', params: { ch: '2', panel: 'note' } },
-  { label: 'Search', look: 'Search across all 13 chapters.', params: { ch: '2', panel: 'search', q: 'Rahul' } },
+  { label: 'Reading', look: 'The measure holds at ~68 characters however wide the window.', params: { ch: '3' } },
+  { label: 'Selecting text', look: 'On a laptop the toolbar sits above the selection.', params: { ch: '3', panel: 'select' } },
+  { label: 'Notebook', look: 'A side panel; the page stays visible behind it.', params: { ch: '4', panel: 'notebook', fx: 'finished' } },
+  { label: 'Settings', look: 'A popover under the Aa button; line length appears here.', params: { ch: '3', panel: 'settings' } },
+  { label: 'Note editor', look: 'A centred sheet; ⌘↵ saves.', params: { ch: '3', panel: 'note' } },
+  { label: 'Search', look: 'Search across all 14 chapters.', params: { ch: '3', panel: 'search', q: 'Rahul' } },
 ];
 
 const PAGES: Array<{ id: PageTheme; name: string }> = [
@@ -226,8 +226,8 @@ const Board: React.FC = () => {
             Nothing leaves the frame. Keys: ←/→ chapters, / search, B bookmark, C contents, N notebook, +/− size, Esc back.
           </p>
           <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', alignItems: 'flex-start' }}>
-            <Frame key={`live-p-${page}-${fx}-${n}`} src={src({ ch: '2' })} w={390} h={844} display={Math.min(360, col)} label="Phone · live" look="Long-press to select on a real phone." />
-            <Frame key={`live-l-${page}-${fx}-${n}`} src={src({ ch: '2' })} w={1440} h={900} display={Math.min(col - 384, 900)} label="Laptop · live" look="Drag to select." />
+            <Frame key={`live-p-${page}-${fx}-${n}`} src={src({ ch: '3' })} w={390} h={844} display={Math.min(360, col)} label="Phone · live" look="Long-press to select on a real phone." />
+            <Frame key={`live-l-${page}-${fx}-${n}`} src={src({ ch: '3' })} w={1440} h={900} display={Math.min(col - 384, 900)} label="Laptop · live" look="Drag to select." />
           </div>
         </section>
 
@@ -249,10 +249,10 @@ const Board: React.FC = () => {
           <h2 style={{ font: '700 11px system-ui', letterSpacing: '.14em', textTransform: 'uppercase', color: '#777', margin: 0 }}>Every page colour, side by side</h2>
           <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, ${phoneW}px)`, gap: 28, marginTop: 18 }}>
             {PAGES.map(p => (
-              <Frame key={`pg-${p.id}-${fx}-${n}`} src={`/?${new URLSearchParams({ book: 'debug', stage: '1', page: p.id, fx, ch: '2', n: String(n) })}`} w={390} h={844} display={phoneW} label={p.name} look="Highlights keep their meaning on every page." />
+              <Frame key={`pg-${p.id}-${fx}-${n}`} src={`/?${new URLSearchParams({ book: 'debug', stage: '1', page: p.id, fx, ch: '3', n: String(n) })}`} w={390} h={844} display={phoneW} label={p.name} look="Highlights keep their meaning on every page." />
             ))}
-            <Frame key={`sans-${page}-${fx}-${n}`} src={src({ ch: '2', font: 'sans' })} w={390} h={844} display={phoneW} label="Satoshi" look="The sans option, for readers who prefer it." />
-            <Frame key={`big-${page}-${fx}-${n}`} src={src({ ch: '2', size: '7' })} w={390} h={844} display={phoneW} label="Largest text" look="24px still holds a comfortable line." />
+            <Frame key={`sans-${page}-${fx}-${n}`} src={src({ ch: '3', font: 'sans' })} w={390} h={844} display={phoneW} label="Satoshi" look="The sans option, for readers who prefer it." />
+            <Frame key={`big-${page}-${fx}-${n}`} src={src({ ch: '3', size: '7' })} w={390} h={844} display={phoneW} label="Largest text" look="24px still holds a comfortable line." />
           </div>
         </section>
       </main>

@@ -232,8 +232,9 @@ const App: React.FC = () => {
       merged.examsAskedAt = laterStamp(parsed.examsAskedAt, undefined);
       merged.examsChosenAt = laterStamp(parsed.examsChosenAt, undefined);
       /* The reader used to remember only a chapter index (rewards.bookChapter);
-         a student mid-book reopens in that chapter. */
-      merged.reading = normalizeReading(parsed.reading, BOOK.chapterIds[parsed.rewards?.bookChapter ?? -1] ?? null);
+         a student mid-book reopens in that chapter. Those indexes were counted
+         before the preface existed, so it is left out of the lookup. */
+      merged.reading = normalizeReading(parsed.reading, BOOK.chapterIds.filter(id => id !== 'preface')[parsed.rewards?.bookChapter ?? -1] ?? null);
       /* The Questions tab became Mocks and took its slot in the rail. */
       if ((parsed.lastUsedTab as string) === 'Questions') merged.lastUsedTab = 'Mocks';
       /* Review and the Alpha Store's Profile page hold the same things; land on

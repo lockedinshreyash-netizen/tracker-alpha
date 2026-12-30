@@ -9,6 +9,43 @@ import type { BookChapter } from './book';
 
 export const CHAPTERS: BookChapter[] = [
   {
+    "id": "preface",
+    "number": "Preface",
+    "title": "A note before you start",
+    "blocks": [
+      {
+        "id": "preface.01",
+        "kind": "p",
+        "text": "I wrote this book almost two years ago. I was 16, fresh out of my class 10 exams, and very sure of myself."
+      },
+      {
+        "id": "preface.02",
+        "kind": "p",
+        "text": "I’ve left it almost exactly the way I wrote it. The jokes, the swearing, the rants, all of it. It’s what I needed to hear back then, and maybe it’s what you need to hear now."
+      },
+      {
+        "id": "preface.03",
+        "kind": "p",
+        "text": "But know who’s talking. I’m a student. Not a doctor, not a coach, not an expert. This is what I tried, what I read and what I believed at 16. Take what works for you, question the rest, and if it’s about your health, ask a real doctor."
+      },
+      {
+        "id": "preface.04",
+        "kind": "p",
+        "text": "I’ve grown a lot since then. Some things I’d say differently today. Some things I hadn’t even learned yet. That’s for the second edition."
+      },
+      {
+        "id": "preface.05",
+        "kind": "p",
+        "text": "For now, this is where it started. LOCK IN."
+      },
+      {
+        "id": "preface.06",
+        "kind": "p",
+        "text": "**Shreyash**"
+      }
+    ]
+  },
+  {
     "id": "intro",
     "number": "Introduction",
     "title": "Why should you read this book?",

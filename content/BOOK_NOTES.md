@@ -49,3 +49,4 @@ Your wording was left exactly as written. These look like typos. Say which to fi
 The app's text differs from the PDF here, at the author's request (31 Dec 2026). Don't "repair" these back.
 
 - **Bonus chapter**: `bonus.01`, `bonus.03`, `bonus.14`, `bonus.15` (first line), `bonus.18` and `bonus.24` (last line) reworded; `bonus.12a` (the girl's side) is new.
+- **Preface** (`preface`, "A note before you start"): new, written for the app and signed by the author.

@@ -127,6 +127,13 @@ test('normalize drops junk, bounds text, and migrates the old chapter index', ()
   assert.deepEqual(normalizeReading(null), EMPTY_READING);
 });
 
+test('someone who never opened the book starts on the preface; a real place in the introduction is kept', () => {
+  assert.equal(CHAPTERS[0].id, 'preface');
+  assert.equal(normalizeReading(undefined, 'intro').position, null);
+  assert.equal(normalizeReading({ position: { chapterId: 'intro', u: '', f: 0, at: 0 } }).position, null);
+  assert.equal(normalizeReading({ position: { chapterId: 'intro', u: 'intro.03', f: 0.2, at: 50 } }).position?.u, 'intro.03');
+});
+
 test('tombstones outlive a merge with an older live copy, then expire', () => {
   const now = 100 * 86_400_000;
   const gone = now - 86_400_000;

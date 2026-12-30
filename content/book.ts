@@ -68,7 +68,7 @@ export interface Book {
    * book — a reward that turns out to be lorem ipsum is worse than a late one.
    */
   complete: boolean;
-  /** Kept here so the vault can say "13 chapters" without loading the text. */
+  /** Kept here so the vault can say "14 chapters" without loading the text. */
   chapterCount: number;
   /**
    * The chapter ids in order, for the same reason: App migrates the old
@@ -84,8 +84,8 @@ export const BOOK: Book = {
   tagline: 'Not your average “self-development” book.',
   author: 'Shreyash Mishra',
   complete: true,
-  chapterCount: 13,
-  chapterIds: ['intro', 'ch0', 'ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6', 'ch8', 'bonus', 'parents', 'resources', 'next'],
+  chapterCount: 14,
+  chapterIds: ['preface', 'intro', 'ch0', 'ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6', 'ch8', 'bonus', 'parents', 'resources', 'next'],
 };
 
 export const bookChapterCount = (): number => BOOK.chapterCount;

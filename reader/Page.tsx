@@ -192,7 +192,7 @@ const Page = ({
       <footer className="rd-end">
         {next ? (
           <>
-            <p className="rd-end-eyebrow">End of {chapter.number.toLowerCase().startsWith('chapter') ? chapter.number : chapter.title.replace(/\.$/, '')}</p>
+            <p className="rd-end-eyebrow">End of {/^(chapter|preface)/i.test(chapter.number) ? chapter.number : chapter.title.replace(/\.$/, '')}</p>
             <button type="button" className="rd-next" onClick={onNext}>
               <small>Up next · {next.number}</small>
               <strong>{next.title}</strong>
