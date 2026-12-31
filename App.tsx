@@ -30,7 +30,7 @@ import { applyAttempts, mergeMocks, normalizeMocks, paperPresets } from './mocks
 import { examsChosen, normalizeTarget, prefOf, streamOf, targetExams, type ExamTarget, type Stream } from './content/exams';
 import ExamLaunch from './exams/ExamLaunch';
 import { mergeReading, normalizeReading, type ReadingState } from './reader/model';
-import { BOOK } from './content/book';
+import { LEGACY_CHAPTER_IDS } from './content/book';
 import Sidebar from './Sidebar';
 import LandingPage, { type LandingTarget } from './LandingPage';
 import { landingWillShow } from './landing/gate';
@@ -232,9 +232,9 @@ const App: React.FC = () => {
       merged.examsAskedAt = laterStamp(parsed.examsAskedAt, undefined);
       merged.examsChosenAt = laterStamp(parsed.examsChosenAt, undefined);
       /* The reader used to remember only a chapter index (rewards.bookChapter);
-         a student mid-book reopens in that chapter. Those indexes were counted
-         before the preface existed, so it is left out of the lookup. */
-      merged.reading = normalizeReading(parsed.reading, BOOK.chapterIds.filter(id => id !== 'preface')[parsed.rewards?.bookChapter ?? -1] ?? null);
+         a student mid-book reopens in that chapter. Those indexes are
+         looked up in the chapter order they were counted in. */
+      merged.reading = normalizeReading(parsed.reading, LEGACY_CHAPTER_IDS[parsed.rewards?.bookChapter ?? -1] ?? null);
       /* The Questions tab became Mocks and took its slot in the rail. */
       if ((parsed.lastUsedTab as string) === 'Questions') merged.lastUsedTab = 'Mocks';
       /* Review and the Alpha Store's Profile page hold the same things; land on
@@ -2854,6 +2854,7 @@ const App: React.FC = () => {
             <React.Suspense fallback={<div className="h-[60vh]" aria-busy="true" />}>
               <NotesTab
                 enabled={notesEnabled}
+                overWallpaper={!!campus || !!wallpaper}
                 onEnable={() => setNotesEnabled(true)}
                 onDisable={() => setNotesEnabled(false)}
                 user={user}

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { BookChapter } from '../../content/book';
 import { CHAPTERS } from '../../content/bookText';
-import { BOOK } from '../../content/book';
+import { BOOK, LEGACY_CHAPTER_IDS, REMOVED_CHAPTERS } from '../../content/book';
 import {
   chapterUnits, compareAnchors, foldForSearch, mergeReading, normalizeReading, parseInline, plainOf,
   progressAt, rangeInUnit, snapToWords, resolveHighlight, searchBook, segments, textBetween, trimRange, unitsOf,
@@ -158,6 +158,15 @@ test('merge: newer position wins, furthest only rises, later tick or untick wins
 test('the cover facts the vault reads agree with the text', () => {
   assert.deepEqual(BOOK.chapterIds, CHAPTERS.map(c => c.id));
   assert.equal(BOOK.chapterCount, CHAPTERS.length);
+});
+
+test('a removed chapter is gone, and old places land on a chapter that exists', () => {
+  const ids = new Set(CHAPTERS.map(c => c.id));
+  assert.ok(ids.has('bonus') && !ids.has('next'));
+  Object.entries(REMOVED_CHAPTERS).forEach(([gone, to]) => { assert.ok(!ids.has(gone)); assert.ok(ids.has(to)); });
+  assert.equal(LEGACY_CHAPTER_IDS.length, 13);
+  LEGACY_CHAPTER_IDS.forEach(id => assert.ok(ids.has(id), id));
+  assert.equal(LEGACY_CHAPTER_IDS[11], 'resources');
 });
 
 test('a selection grows out to whole words, never into punctuation', () => {

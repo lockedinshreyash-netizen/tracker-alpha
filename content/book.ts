@@ -68,7 +68,7 @@ export interface Book {
    * book — a reward that turns out to be lorem ipsum is worse than a late one.
    */
   complete: boolean;
-  /** Kept here so the vault can say "14 chapters" without loading the text. */
+  /** Kept here so the vault can say "13 chapters" without loading the text. */
   chapterCount: number;
   /**
    * The chapter ids in order, for the same reason: App migrates the old
@@ -84,8 +84,18 @@ export const BOOK: Book = {
   tagline: 'Not your average “self-development” book.',
   author: 'Shreyash Mishra',
   complete: true,
-  chapterCount: 14,
-  chapterIds: ['preface', 'intro', 'ch0', 'ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6', 'ch8', 'bonus', 'parents', 'resources', 'next'],
+  chapterCount: 13,
+  chapterIds: ['preface', 'intro', 'ch0', 'ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6', 'ch8', 'bonus', 'parents', 'resources'],
 };
+
+/**
+ * The chapter order the old `rewards.bookChapter` index was counted in. Frozen:
+ * chapters added or removed since must not shift where an old index points.
+ * The sneak peek (removed) was last; its slot opens the chapter before it.
+ */
+export const LEGACY_CHAPTER_IDS = ['intro', 'ch0', 'ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6', 'ch8', 'bonus', 'parents', 'resources', 'resources'];
+
+/** Chapters taken out of the book, and the one a reader who was in it opens at. */
+export const REMOVED_CHAPTERS: Record<string, string> = { next: 'resources' };
 
 export const bookChapterCount = (): number => BOOK.chapterCount;

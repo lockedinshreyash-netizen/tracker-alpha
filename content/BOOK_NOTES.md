@@ -39,7 +39,7 @@ Your wording was left exactly as written. These look like typos. Say which to fi
 ## Decided for the app, easy to change
 
 - **Author name** shown in the app: "Shreyash Mishra" (`content/book.ts`). The PDF has no byline.
-- **Chapter labels**: "Introduction", "Bonus chapter", "Extra" (For Parents), "Resources", "Bonus" (sneak peek). These are app labels, not book text.
+- **Chapter labels**: "Introduction", "Bonus chapter", "Extra" (For Parents), "Resources". These are app labels, not book text.
 - **Level 2.** opens before Chapter 3 as a part page, with its short intro.
 - **The cover's tagline** ("Not your average "self-development" book.") and subtitle are in `BOOK`, ready for the reader's cover.
 - The **index page** isn't carried over; the app builds its own contents from the chapters.
@@ -50,3 +50,4 @@ The app's text differs from the PDF here, at the author's request (31 Dec 2026).
 
 - **Bonus chapter**: `bonus.01`, `bonus.03`, `bonus.14`, `bonus.15` (first line), `bonus.18` and `bonus.24` (last line) reworded; `bonus.12a` (the girl's side) is new.
 - **Preface** (`preface`, "A note before you start"): new, written for the app and signed by the author.
+- **Sneak peek** ("Sneak Peek Into What's Next!", The LOCK IN Fable): removed at the author's request. Its id `next` must not be reused; the text is in git history.

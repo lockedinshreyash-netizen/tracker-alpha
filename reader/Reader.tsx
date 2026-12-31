@@ -18,7 +18,7 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import './reader.css';
-import { BOOK } from '../content/book';
+import { BOOK, REMOVED_CHAPTERS } from '../content/book';
 import { CHAPTERS } from '../content/bookText';
 import * as sfx from '../audio';
 import {
@@ -93,6 +93,8 @@ const Reader = ({ theme, reading, onReading, onClose, debug }: ReaderProps) => {
     const mine = readLocalPos();
     const theirs = reading.position;
     const pos = mine && (!theirs || mine.at >= theirs.at) ? mine : theirs;
+    const moved = pos ? REMOVED_CHAPTERS[pos.chapterId] : undefined;
+    if (moved) return { index: Math.max(0, CHAPTERS.findIndex(c => c.id === moved)), target: { u: '', f: 0 } as Target };
     const index = pos ? CHAPTERS.findIndex(c => c.id === pos.chapterId) : -1;
     return index >= 0 ? { index, target: { u: pos!.u, f: pos!.f } as Target } : { index: 0, target: { u: '', f: 0 } as Target };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -167,7 +169,8 @@ const Reader = ({ theme, reading, onReading, onClose, debug }: ReaderProps) => {
   );
   const steps = useMemo(() => actionSteps(CHAPTERS), []);
   const finish = useMemo(() => {
-    const hs = live<Highlight>(reading.highlights);
+    /* Marks in a chapter since taken out are kept in the data, never counted. */
+    const hs = live<Highlight>(reading.highlights).filter(h => !REMOVED_CHAPTERS[h.chapterId]);
     return {
       highlights: hs.length,
       notes: hs.filter(h => h.note).length,

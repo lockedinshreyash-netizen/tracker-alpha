@@ -149,6 +149,11 @@ const draw = async (w: number, h: number, radius: number, bezel: number, chroma:
   const cd = cimg?.data ?? null;
   const band = Math.max(4, bezel * 0.55);
 
+  /* Past the corners and the rim every pixel is the same (flat, frosted, no
+     light), so a window-sized slab only computes its border. */
+  const flat = Math.ceil(Math.max(r, bezel * 1.05, band)) + 1;
+  const inside = (x: number, y: number) => x > flat && y > flat && x < w - flat && y < h - flat;
+
   const smooth = (a: number, b: number, v: number) => {
     const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
     return t * t * (3 - 2 * t);
@@ -157,6 +162,7 @@ const draw = async (w: number, h: number, radius: number, bezel: number, chroma:
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const i = (y * w + x) * 4;
+      if (inside(x, y)) { dd[i] = dd[i + 1] = 128; dd[i + 2] = dd[i + 3] = 255; continue; }
       const { d, nx, ny } = sdf(x + 0.5, y + 0.5, w, h, r);
       const e = -d;
       let vx = 0, vy = 0;
@@ -174,6 +180,7 @@ const draw = async (w: number, h: number, radius: number, bezel: number, chroma:
 
   for (let y = 0; y < sh; y++) {
     for (let x = 0; x < sw; x++) {
+      if (inside(x / dpr, y / dpr)) continue;
       const { d, nx, ny } = sdf((x + 0.5) / dpr, (y + 0.5) / dpr, w, h, r);
       const e = -d;
       if (e < 0) continue;
@@ -260,6 +267,10 @@ interface Props extends React.HTMLAttributes<HTMLElement> {
   strength?: number;
   /** Chromatic aberration at the rim, 0 (none) to 1. */
   chroma?: number;
+  /** The glass's own colour, in place of the variant's. */
+  tint?: string;
+  /** Blur of the flat middle, px, in place of the variant's. */
+  frost?: number;
 }
 
 /* Light enough that the bending is the thing you see; heavy enough that a
@@ -271,7 +282,7 @@ const TINT = {
 };
 
 const LiquidGlass = React.forwardRef<HTMLElement, Props>(function LiquidGlass(
-  { as = 'div', dark, radius, variant = 'bar', bezel = 16, strength = 18, chroma = 0, className = '', style, children, ...rest },
+  { as = 'div', dark, radius, variant = 'bar', bezel = 16, strength = 18, chroma = 0, tint: tintAsked, frost: frostAsked, className = '', style, children, ...rest },
   forwarded,
 ) {
   const local = useRef<HTMLElement | null>(null);
@@ -319,14 +330,14 @@ const LiquidGlass = React.forwardRef<HTMLElement, Props>(function LiquidGlass(
   }, [radius, bezel, chroma]);
 
   const fresh = !!maps && !!size && maps.w === size.w && maps.h === size.h;
-  const tint = TINT[variant][dark ? 'dark' : 'light'];
-  const frosted = variant === 'panel' ? 'blur(22px) saturate(185%)' : 'blur(16px) saturate(180%)';
+  const tint = tintAsked ?? TINT[variant][dark ? 'dark' : 'light'];
+  const frosted = frostAsked !== undefined ? `blur(${frostAsked}px) saturate(180%)` : variant === 'panel' ? 'blur(22px) saturate(185%)' : 'blur(16px) saturate(180%)';
   /* The frost lives inside the filter (masked to the middle), not as a CSS
      blur after it: that would soften the rim's bending too. */
   const lens = REFRACTS && fresh
     ? `url(#${id}) saturate(170%) brightness(${dark ? 1.03 : 1.04})`
     : frosted;
-  const frost = variant === 'panel' ? 5 : 3.2;
+  const frost = frostAsked ?? (variant === 'panel' ? 5 : 3.2);
 
   const shadow = dark
     ? '0 12px 32px -10px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.3)'
@@ -369,9 +380,10 @@ const LiquidGlass = React.forwardRef<HTMLElement, Props>(function LiquidGlass(
         boxShadow: maps ? undefined : `inset 0 0 0 1px rgba(255,255,255,${dark ? 0.14 : 0.5})`,
       }}
     />,
-    /* The iridescent rim. Screened on dark glass so it reads as light, not
-       paint; this layer is inside the glass (isolated), so the blend never
-       reaches the page. */
+    /* The iridescent rim. Drawn plainly, never with mix-blend-mode: a blend
+       anywhere inside the glass makes Chromium give the whole element its own
+       surface, and the lens then sees nothing of the page (no bend, no
+       frost). It was screened once, and dark glass was clear for it. */
     maps?.chroma && (
       <span
         aria-hidden="true"
@@ -380,7 +392,6 @@ const LiquidGlass = React.forwardRef<HTMLElement, Props>(function LiquidGlass(
           ...layer,
           backgroundImage: `url(${maps.chroma})`,
           backgroundSize: '100% 100%',
-          mixBlendMode: dark ? 'screen' : 'normal',
           opacity: dark ? 0.95 : 1,
         }}
       />

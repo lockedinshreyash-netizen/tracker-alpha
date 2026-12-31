@@ -18,6 +18,11 @@ installScrollCalm();
 // A tab older than the latest deploy reloads onto it when a lazy screen's code is gone (ui/staleDeploy.ts).
 installStaleDeployReload();
 
+/* DEV: `?notesglass=<look>` tries a glass behind Notes in the real app, for this tab (notes/glass/looks.ts). */
+if (import.meta.env.DEV && params.get('notesglass') && params.get('notesglass') !== 'debug') {
+  try { sessionStorage.setItem('dev_notesglass', params.get('notesglass')!); } catch { /* blocked */ }
+}
+
 /* Dev-only contact sheet for the share cards (`?share=debug`). Lazily imported
    so it never reaches a production bundle, and checked before App mounts so the
    harness is not sitting behind the landing page and the onboarding tour. */
@@ -65,6 +70,9 @@ if (import.meta.env.DEV && params.get('share') === 'debug') {
 } else if (import.meta.env.DEV && params.get('glass') === 'debug') {
   // The day-30 wallpapers full screen under a mock page, either theme (Glass first).
   import('./rewards/DebugGlass').then(({ default: DebugGlass }) => ReactDOM.createRoot(rootElement).render(<DebugGlass />));
+} else if (import.meta.env.DEV && params.get('notesglass') === 'debug') {
+  // Notes on glass: every look over a campus, in the real workspace, with live controls.
+  import('./notes/glass/DebugNotesGlass').then(({ default: DebugNotesGlass }) => ReactDOM.createRoot(rootElement).render(<DebugNotesGlass />));
 } else if (import.meta.env.DEV && params.get('campus') === 'debug') {
   // Dream Campus Collection: every campus drawing as a plate, either theme.
   import('./campus/DebugCampus').then(({ default: DebugCampus }) => ReactDOM.createRoot(rootElement).render(<DebugCampus />));

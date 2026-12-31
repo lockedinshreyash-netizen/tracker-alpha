@@ -37,9 +37,10 @@ type Filter = 'all' | 'notes' | HighlightColor;
 
 const Drawer = (p: Props) => {
   const { chapters, reading, tab } = p;
-  const highlights: Highlight[] = useMemo(() => live<Highlight>(reading.highlights), [reading.highlights]);
-  const bookmarks: Bookmark[] = useMemo(() => live<Bookmark>(reading.bookmarks), [reading.bookmarks]);
   const byChapter = useMemo(() => new Map(chapters.map((c, i) => [c.id, i])), [chapters]);
+  /* Marks in a chapter since taken out of the book are kept, but not shown. */
+  const highlights: Highlight[] = useMemo(() => live<Highlight>(reading.highlights).filter(h => byChapter.has(h.chapterId)), [reading.highlights, byChapter]);
+  const bookmarks: Bookmark[] = useMemo(() => live<Bookmark>(reading.bookmarks).filter(b => byChapter.has(b.chapterId)), [reading.bookmarks, byChapter]);
   const [filter, setFilter] = useState<Filter>('all');
   /* The steps are a checklist, not the notebook's point: folded to one row
      of progress unless the student opens them. */

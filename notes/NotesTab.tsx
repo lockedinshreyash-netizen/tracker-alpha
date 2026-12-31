@@ -12,6 +12,8 @@ import './notes.css';
 import Cover from './Cover';
 import type { ChapterProgress, ExamPreference, Subject } from '../types';
 import type { NotesRequest } from './NotesWorkspace';
+import GlassRoom from './glass/GlassRoom';
+import { devLook, NOTES_GLASS } from './glass/looks';
 
 export type { NotesRequest } from './NotesWorkspace';
 
@@ -20,6 +22,8 @@ const Workspace = lazy(() => import('./NotesWorkspace'));
 
 interface Props {
   enabled: boolean;
+  /** A campus or an earned wallpaper is behind the page, so the words need glass. */
+  overWallpaper: boolean;
   onEnable: () => void;
   onDisable: () => void;
   user: { id: string } | null;
@@ -34,7 +38,7 @@ interface Props {
   onRequestHandled: () => void;
 }
 
-export default function NotesTab({ enabled, onEnable, ...rest }: Props) {
+export default function NotesTab({ enabled, overWallpaper, onEnable, ...rest }: Props) {
   const dark = rest.theme === 'dark';
 
   // The palette for this tab and its portalled menus (notes.css).
@@ -44,11 +48,15 @@ export default function NotesTab({ enabled, onEnable, ...rest }: Props) {
     return () => { delete root.dataset.ntTheme; };
   }, [dark]);
 
-  if (!enabled) return <Cover signedIn={!!rest.user} onEnable={onEnable} />;
+  const look = devLook() ?? (overWallpaper ? NOTES_GLASS : null);
 
   return (
-    <Suspense fallback={<div className="nt-home" aria-busy="true" />}>
-      <Workspace {...rest} />
-    </Suspense>
+    <GlassRoom look={look} dark={dark} railPx={rest.railPx}>
+      {enabled ? (
+        <Suspense fallback={<div className="nt-home" aria-busy="true" />}><Workspace {...rest} /></Suspense>
+      ) : (
+        <Cover signedIn={!!rest.user} onEnable={onEnable} />
+      )}
+    </GlassRoom>
   );
 }

@@ -51,6 +51,8 @@ interface Props {
   onOpenSyllabus: () => void;
   request: NotesRequest | null;
   onRequestHandled: () => void;
+  /** The design board's own notebook (glass/DebugNotesGlass.tsx): never the guest's, never synced. */
+  board?: { owner: string; page: string | null };
 }
 
 
@@ -71,9 +73,9 @@ const SYNC_LABEL: Record<SyncStatus, [string, string]> = {
   unavailable: ['local', 'Saved on this device'],
 };
 
-export default function NotesWorkspace({ user, onDisable, theme, examPreference, progress, activeSubjects, railPx, onAddTask, onOpenSyllabus, request, onRequestHandled }: Props) {
+export default function NotesWorkspace({ user, onDisable, theme, examPreference, progress, activeSubjects, railPx, onAddTask, onOpenSyllabus, request, onRequestHandled, board }: Props) {
   const dark = theme === 'dark';
-  const owner = user?.id ?? GUEST;
+  const owner = user?.id ?? board?.owner ?? GUEST;
   // Literata: the body face of every page, and of the snippets on the contents page.
   useSerifFont(true);
   const [store, setStore] = useState<NotesStore | null>(null);
@@ -164,7 +166,13 @@ export default function NotesWorkspace({ user, onDisable, theme, examPreference,
     setAway(false);
     try { if (id) localStorage.setItem(lastKey(owner), JSON.stringify(id)); else localStorage.removeItem(lastKey(owner)); } catch { /* full */ }
     window.scrollTo({ top: 0 });
+    document.querySelector('.ng-scroll')?.scrollTo({ top: 0 }); // on a glass tablet the page scrolls inside it
   }, [owner]);
+
+  const boardPage = board?.page;
+  useEffect(() => {
+    if (store && boardPage !== undefined) open(store.pages().find(p => p.title === boardPage && boardPage !== null)?.id ?? null);
+  }, [store, boardPage, open]);
 
   const toggle = useCallback((id: string) => {
     setExpanded(prev => {

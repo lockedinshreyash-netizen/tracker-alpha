@@ -86,7 +86,7 @@ const FINISHED: ReadingState = {
     hl('ch5', 'You actions follow your identity—not the other way around.', 'green', undefined, 6),
     hl('ch8', 'Rahul never told you he was changing. But he was.', 'pink', undefined, 8),
   ],
-  position: { chapterId: 'next', u: chapterUnits(CHAPTERS[CHAPTERS.length - 1]).slice(-1)[0].id, f: 1, at: Date.now() },
+  position: { chapterId: 'resources', u: chapterUnits(CHAPTERS[CHAPTERS.length - 1]).slice(-1)[0].id, f: 1, at: Date.now() },
   furthest: Object.fromEntries(CHAPTERS.map(c => [c.id, 1])),
   actions: Object.fromEntries(actionSteps(CHAPTERS).map((s, i) => [s.block.id, T0 + i * DAY])),
 };
@@ -154,7 +154,7 @@ const LAPTOP: Shot[] = [
   { label: 'Notebook', look: 'A side panel; the page stays visible behind it.', params: { ch: '4', panel: 'notebook', fx: 'finished' } },
   { label: 'Settings', look: 'A popover under the Aa button; line length appears here.', params: { ch: '3', panel: 'settings' } },
   { label: 'Note editor', look: 'A centred sheet; ⌘↵ saves.', params: { ch: '3', panel: 'note' } },
-  { label: 'Search', look: 'Search across all 14 chapters.', params: { ch: '3', panel: 'search', q: 'Rahul' } },
+  { label: 'Search', look: 'Search across all 13 chapters.', params: { ch: '3', panel: 'search', q: 'Rahul' } },
 ];
 
 const PAGES: Array<{ id: PageTheme; name: string }> = [
